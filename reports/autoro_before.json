@@ -1,0 +1,53 @@
+{
+  "database": "/home/claudiu/projects/master/iasi/proiect/Team-Project/data/autoro/cars_autoro.db",
+  "created": "2026-12-09T13:41:05+00:00",
+  "tables": {
+    "listings": {
+      "rows": 15660,
+      "nulls": {
+        "listing_id": 0,
+        "source": 0,
+        "url": 0,
+        "title": 0,
+        "short_description": 1902,
+        "created_at": 15660,
+        "make": 0,
+        "model": 0,
+        "version": 15660,
+        "year": 0,
+        "mileage_km": 0,
+        "fuel": 0,
+        "engine_cc": 15660,
+        "power_hp": 15660,
+        "vat": 15660,
+        "city": 0,
+        "region": 0,
+        "seller_id": 15660,
+        "seller_name": 15660,
+        "seller_type": 0,
+        "first_seen": 0,
+        "last_seen": 0
+      }
+    },
+    "snapshots": {
+      "rows": 46875,
+      "nulls": {
+        "id": 0,
+        "source": 0,
+        "listing_id": 0,
+        "scraped_at": 0,
+        "price": 0,
+        "currency": 0,
+        "price_is_gross": 46875,
+        "price_evaluation": 46875,
+        "price_drop_pct": 46875,
+        "is_promoted": 0,
+        "bump_date": 46875,
+        "page": 0,
+        "rank_on_page": 0,
+        "search_url": 0
+      }
+    }
+  },
+  "enrichment_progress": null
+}

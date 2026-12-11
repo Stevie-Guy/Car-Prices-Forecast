@@ -21,10 +21,16 @@ data/
   autoro/cars_autoro.db     # baza de date Auto.ro
 docs/
   data-proposal.md          # prezentarea dataset-ului (surse, schema, date sensibile)
+reports/                    # rapoarte JSON cu valorile NULL (generate de db_report.py)
 src/
   scraper_autovit.py        # scraper Autovit.ro
-  scraper_autoro.py         # scraper Auto.ro
+  scraper_autoro.py         # scraper Auto.ro (pagini de listare)
+  enrich_autoro_details.py  # completeaza campurile NULL Auto.ro din pagina fiecarui anunt
+  db_report.py              # raport cu valorile NULL dintr-o baza, cu comparatie inainte/dupa
   database_merger.py        # uneste mai multe fisiere .db si elimina duplicatele
+tests/
+  fixtures/                 # pagini reale de anunt Auto.ro, folosite de teste
+  test_autoro_detail_enricher.py
 ```
 
 ---
@@ -36,7 +42,7 @@ Inainte de a rula scripturile, asigurati-va ca aveti Python 3 instalat. Optional
 ```bash
 python -m venv venv
 venv\Scripts\activate          # Windows (pe Linux/macOS: source venv/bin/activate)
-pip install requests beautifulsoup4
+pip install -r requirements.txt
 ```
 
 `beautifulsoup4` este necesar doar pentru scraperul Auto.ro; cel pentru Autovit foloseste doar `requests`.
@@ -131,7 +137,39 @@ Scraperul se opreste automat cand ajunge la ultima pagina de rezultate.
 
 ---
 
-## 5. Unirea bazelor de date (`src/database_merger.py`)
+## 5. Completarea campurilor Auto.ro din pagina anuntului (`src/enrich_autoro_details.py`)
+
+Pagina de listare Auto.ro nu contine versiunea, puterea, capacitatea cilindrica, data publicarii sau TVA-ul. Scriptul deschide URL-ul fiecarui anunt si completeaza **doar coloanele NULL** din `listings` (`short_description`, `created_at`, `version`, `engine_cc`, `power_hp`, `vat`), fara sa suprascrie valori existente. Tabela `snapshots` nu este modificata.
+
+```bash
+python src/enrich_autoro_details.py --limit 5 --dry-run   # doar afiseaza ce s-ar completa
+python src/enrich_autoro_details.py                         # completeaza toata baza (~13 ore)
+```
+
+* Baza se actualizeaza dupa fiecare anunt. Progresul se salveaza in `data/autoro/cars_autoro.db.enrich_progress.jsonl`; la o noua rulare, anunturile deja procesate (inclusiv cele sterse de pe site) sunt sarite. Scriptul poate fi oprit cu Ctrl+C si reluat cu aceeasi comanda.
+* `--limit N`, `--delay MIN MAX` (default `2 4`), `--dry-run`, `--reset-progress` (o ia de la capat), `--db FILE`.
+* Numerele de telefon si seriile de sasiu (VIN) sunt sterse din descriere; valorile de umplutura (ex. „1 CP”) sunt ignorate.
+
+## 6. Raport despre valorile NULL (`src/db_report.py`)
+
+```bash
+python src/db_report.py                                            # starea curenta a bazei Auto.ro
+python src/db_report.py --save reports/autoro_before.json          # salveaza starea
+python src/db_report.py --compare reports/autoro_before.json       # compara cu o stare salvata
+python src/db_report.py --db data/autovit/cars_autovit.db          # alta baza
+```
+
+## 7. Teste
+
+```bash
+python -m unittest discover tests -v
+```
+
+Testele nu fac cereri HTTP: folosesc pagini reale Auto.ro salvate in `tests/fixtures/`.
+
+---
+
+## 8. Unirea bazelor de date (`src/database_merger.py`)
 
 Combina oricate fisiere `.db` cu aceeasi structura intr-un singur fisier si elimina randurile duplicate. Accepta fisiere, foldere (toate `.db` din folder) sau wildcard-uri.
 
@@ -150,7 +188,7 @@ La final, scriptul afiseaza pentru fiecare tabela cate randuri au fost citite, p
 
 ---
 
-## 6. Verificarea datelor in Baza de Date
+## 9. Verificarea datelor in Baza de Date
 
 Puteti verifica rapid continutul unei baze de date din terminal:
 
