@@ -27,6 +27,7 @@ src/
   scraper_autoro.py         # scraper Auto.ro (pagini de listare)
   enrich_autoro_details.py  # completeaza campurile NULL Auto.ro din pagina fiecarui anunt
   db_report.py              # raport cu valorile NULL dintr-o baza, cu comparatie inainte/dupa
+  normalize_data.py         # aduce datele celor doua site-uri la aceeasi forma
   database_merger.py        # uneste mai multe fisiere .db si elimina duplicatele
 tests/
   fixtures/                 # pagini reale de anunt Auto.ro, folosite de teste
@@ -167,9 +168,27 @@ python -m unittest discover tests -v
 
 Testele nu fac cereri HTTP: folosesc pagini reale Auto.ro salvate in `tests/fixtures/`.
 
+## 8. Normalizarea datelor (`src/normalize_data.py`)
+
+Cele doua site-uri scriu aceleasi valori diferit (`VW` / `Volkswagen`, `Mercedes Benz` / `Mercedes-Benz`, BMW `320` / `Seria 3`, `lpg` / `petrol-lpg` etc.). Scriptul citeste ambele baze (fara sa le modifice) si scrie o baza comuna, `data/cars_normalized.db`, cu valorile aduse la aceeasi forma:
+
+* `make`, `model`, `region`, `city`: aceeasi denumire scrisa diferit primeste forma folosita de Autovit; `Alt Model` devine NULL.
+* `model_family` (coloana noua): modelul la un nivel comparabil intre surse, ex. BMW `320` -> `Seria 3`, Mercedes `C 220` -> `C`, Audi `A4 Avant` -> `A4`.
+* `fuel`: aceleasi valori in ambele surse (`diesel`, `petrol`, `hybrid`, `plugin-hybrid`, `electric`, `petrol-lpg`, `petrol-cng`, `other`).
+* `vat`: `1` / `0` / NULL.
+* `city`: NULL pentru Auto.ro (site-ul ofera doar judetul).
+* Valorile originale raman in `make_raw`, `model_raw`, `fuel_raw`, `vat_raw`.
+
+```bash
+python src/normalize_data.py                                  # ambele baze -> data/cars_normalized.db
+python src/normalize_data.py a.db b.db -o data/rezultat.db    # alte fisiere
+```
+
+La final scriptul afiseaza marcile si modelele care apar doar pe un site. Daca dupa un scrape nou apare aceeasi masina scrisa altfel, se adauga un alias in `MAKE_ALIASES` / `MODEL_ALIASES` din script.
+
 ---
 
-## 8. Unirea bazelor de date (`src/database_merger.py`)
+## 9. Unirea bazelor de date (`src/database_merger.py`)
 
 Combina oricate fisiere `.db` cu aceeasi structura intr-un singur fisier si elimina randurile duplicate. Accepta fisiere, foldere (toate `.db` din folder) sau wildcard-uri.
 
@@ -188,7 +207,7 @@ La final, scriptul afiseaza pentru fiecare tabela cate randuri au fost citite, p
 
 ---
 
-## 9. Verificarea datelor in Baza de Date
+## 10. Verificarea datelor in Baza de Date
 
 Puteti verifica rapid continutul unei baze de date din terminal:
 
