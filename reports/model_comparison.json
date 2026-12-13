@@ -1,0 +1,19 @@
+{
+  "total_snapshots_used": 257440,
+  "unique_listings": 94149,
+  "results": {
+    "Regresie Liniara": {
+      "MAE_EUR": 2788.31,
+      "RMSE_EUR": 6521.14,
+      "R2": 0.8843,
+      "MAPE_pct": 20.47
+    },
+    "Retea Neuronala": {
+      "MAE_EUR": 2433.04,
+      "RMSE_EUR": 4989.39,
+      "R2": 0.9323,
+      "MAPE_pct": 19.05
+    }
+  },
+  "best_model": "Retea Neuronala"
+}
