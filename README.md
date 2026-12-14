@@ -214,3 +214,31 @@ Puteti verifica rapid continutul unei baze de date din terminal:
 ```bash
 python -c "import sqlite3; conn = sqlite3.connect('data/autovit/cars_autovit.db'); print(conn.execute('SELECT source, COUNT(*) FROM listings GROUP BY source').fetchall())"
 ```
+
+
+## 11. Antrenare si Predictie Pret (`src/train_models.py`, `src/predict_price.py`)
+
+Pentru estimarea pretului unui autoturism am antrenat si comparat doua modele pe baza de date normalizata (`data/cars_normalized.db`): **Regresie Liniara (`Ridge`)** si **Retea Neuronala (`MLPRegressor`)**.
+
+### Metodologie
+* **Date folosite:** toate cele `257.440` de snapshot-uri valide (din `94.149` anunturi unice), pastrand evolutia preturilor in timp prin feature-ul `days_on_market`.
+* **Validare fara data leakage:** impartire 80% antrenare / 20% test prin `GroupShuffleSplit` la nivel de anunt (`source + listing_id`), astfel incat snapshot-urile aceleiasi masini sa nu apara simultan in train si test.
+* **Preprocesare:** conversie `RON -> EUR`, filtrare outlieri extremi, imputare mediana cu indicator pentru valorile NULL (`engine_cc`, `power_hp`), standardizare, `OneHotEncoder` pentru variabilele categorice si transformare logaritmica (`log1p`) pe pret.
+
+### Rezultate pe setul de test
+
+| Model | MAE (EUR) | RMSE (EUR) | R² | MAPE (%) |
+| --- | :---: | :---: | :---: | :---: |
+| Regresie Liniara (`Ridge`) | 2,788 | 6,521 | 0.8843 | 20.47% |
+| **Retea Neuronala (`MLPRegressor`)** | **2,433** | **4,989** | **0.9323** | **19.05%** |
+
+Reteaua neuronala obtine rezultate mai bune pe toate metricile (in special la RMSE, surprinzand mai bine relatiile neliniare dintre marca, model, varsta, rulaj si putere) si este salvata automat in `models/best_price_model.joblib`. Raportul si graficele comparative se genereaza in `reports/model_comparison.json` si `reports/model_comparison.png`.
+
+### Comenzi de rulare
+
+```bash
+# 1. Antrenare si comparatie modele (genereaza modelul + rapoartele)
+python src/train_models.py
+
+# 2. Estimare interactiva de pret pentru o masina
+python src/predict_price.py
