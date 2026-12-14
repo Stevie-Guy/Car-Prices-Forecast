@@ -1,2 +1,7 @@
 requests
 beautifulsoup4
+pandas
+numpy
+scikit-learn>=1.1
+joblib
+matplotlib

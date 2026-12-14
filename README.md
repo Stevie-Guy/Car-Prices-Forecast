@@ -218,27 +218,42 @@ python -c "import sqlite3; conn = sqlite3.connect('data/autovit/cars_autovit.db'
 
 ## 11. Antrenare si Predictie Pret (`src/train_models.py`, `src/predict_price.py`)
 
-Pentru estimarea pretului unui autoturism am antrenat si comparat doua modele pe baza de date normalizata (`data/cars_normalized.db`): **Regresie Liniara (`Ridge`)** si **Retea Neuronala (`MLPRegressor`)**.
+Pentru estimarea pretului unui autoturism am antrenat si comparat trei modele pe baza de date normalizata (`data/cars_normalized.db`): **Regresie Liniara (`Ridge`)**, **Retea Neuronala (`MLPRegressor`, 2 straturi ascunse 128/64, ReLU, Adam)** si **Gradient Boosting (`HistGradientBoostingRegressor`)**. Toate prezic `log1p(pret)`.
 
 ### Metodologie
-* **Date folosite:** toate cele `257.440` de snapshot-uri valide (din `94.149` anunturi unice), pastrand evolutia preturilor in timp prin feature-ul `days_on_market`.
+* **Date folosite:** toate cele `257.440` de snapshot-uri valide (din `94.149` anunturi unice), pastrand evolutia preturilor in timp prin feature-ul `days_on_market` (zile de la data publicarii `created_at`, plafonat la 730).
+* **Ponderare per anunt:** fiecare snapshot are ponderea `1 / nr_snapshot-uri ale anuntului`, ca un anunt vazut de 4 ori sa nu conteze de 4 ori mai mult. Ponderile se folosesc si la antrenare, si in metrici.
 * **Validare fara data leakage:** impartire 80% antrenare / 20% test prin `GroupShuffleSplit` la nivel de anunt (`source + listing_id`), astfel incat snapshot-urile aceleiasi masini sa nu apara simultan in train si test.
-* **Preprocesare:** conversie `RON -> EUR`, filtrare outlieri extremi, imputare mediana cu indicator pentru valorile NULL (`engine_cc`, `power_hp`), standardizare, `OneHotEncoder` pentru variabilele categorice si transformare logaritmica (`log1p`) pe pret.
+* **Alegerea modelului:** `GroupKFold` cu 3 fold-uri doar pe setul de antrenare; castiga modelul cu MAE medie minima. Setul de test este folosit o singura data, la final, pentru raportare.
+* **Preprocesare:** conversie `RON -> EUR`, filtrare outlieri extremi, TVA = `yes`/`no` (lipsa marcajului = nu). Pentru Ridge si MLP: imputare mediana cu indicator pentru NULL (`engine_cc`, `power_hp`), standardizare si `OneHotEncoder`. Pentru Gradient Boosting: NaN tratate nativ si categorii codificate ordinal (suport categoric nativ).
 
-### Rezultate pe setul de test
+### Validare incrucisata (GroupKFold, 3 fold-uri, pe train)
+
+| Model | MAE (EUR) | MAPE (%) |
+| --- | :---: | :---: |
+| Regresie Liniara (`Ridge`) | 2,777 ± 26 | 19.80 ± 0.22 |
+| Retea Neuronala (`MLPRegressor`) | 2,430 ± 26 | 17.92 ± 0.20 |
+| **Gradient Boosting (`HistGradientBoostingRegressor`)** | **2,196 ± 22** | **16.37 ± 0.13** |
+
+### Rezultate pe setul de test (metrici ponderate per anunt)
 
 | Model | MAE (EUR) | RMSE (EUR) | R² | MAPE (%) |
 | --- | :---: | :---: | :---: | :---: |
-| Regresie Liniara (`Ridge`) | 2,788 | 6,521 | 0.8843 | 20.47% |
-| **Retea Neuronala (`MLPRegressor`)** | **2,433** | **4,989** | **0.9323** | **19.05%** |
+| Regresie Liniara (`Ridge`) | 2,767 | 6,159 | 0.8891 | 19.67% |
+| Retea Neuronala (`MLPRegressor`) | 2,289 | 4,620 | 0.9376 | 16.80% |
+| **Gradient Boosting (`HistGradientBoostingRegressor`)** | **2,100** | **4,311** | **0.9457** | **15.89%** |
 
-Reteaua neuronala obtine rezultate mai bune pe toate metricile (in special la RMSE, surprinzand mai bine relatiile neliniare dintre marca, model, varsta, rulaj si putere) si este salvata automat in `models/best_price_model.joblib`. Raportul si graficele comparative se genereaza in `reports/model_comparison.json` si `reports/model_comparison.png`.
+Gradient Boosting obtine cele mai bune rezultate atat in validarea incrucisata, cat si pe test, si este salvat automat in `models/best_price_model.joblib`. Reteaua neuronala bate clar regresia liniara, deci relatiile dintre marca, model, varsta, rulaj si putere sunt neliniare. Raportul si graficele comparative se genereaza in `reports/model_comparison.json` si `reports/model_comparison.png`.
+
+La predictie (`predict_price.py`), marca, modelul, combustibilul, judetul si tipul vanzatorului sunt verificate fata de valorile vazute la antrenare: se ignora diferentele de majuscule, iar pentru greseli de scriere se afiseaza sugestii.
 
 ### Comenzi de rulare
 
 ```bash
-# 1. Antrenare si comparatie modele (genereaza modelul + rapoartele)
+# 1. Antrenare si comparatie modele (genereaza modelul + rapoartele); ~25 min cu CV
 python src/train_models.py
+python src/train_models.py --cv-folds 0   # fara validare incrucisata (~8 min)
 
 # 2. Estimare interactiva de pret pentru o masina
 python src/predict_price.py
+```
