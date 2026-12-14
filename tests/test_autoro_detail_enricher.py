@@ -58,6 +58,7 @@ class ParseDetailTests(unittest.TestCase):
 class FillMissingTests(unittest.TestCase):
     def test_only_null_columns_are_written(self):
         db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
         db.execute(f"CREATE TABLE listings (source TEXT, listing_id TEXT, {', '.join(FIELDS_TO_FILL)})")
         db.execute("INSERT INTO listings (source, listing_id, power_hp) VALUES ('autoro', '1', 999)")
 

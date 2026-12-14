@@ -252,6 +252,7 @@ def main(argv=None):
     rows = select_rows(db, done_ids, args.limit)
     print(f"{len(rows)} anunturi de procesat ({len(done_ids)} deja procesate anterior).")
     if not rows:
+        db.close()
         return 0
 
     session = requests.Session()
@@ -260,6 +261,8 @@ def main(argv=None):
         crawl_delay = robots_crawl_delay(session, rows[0][1])
     except (requests.RequestException, PermissionError) as error:
         print(f"Ma opresc inainte de scraping: {error}", file=sys.stderr)
+        session.close()
+        db.close()
         return 1
     low, high = args.delay
     if crawl_delay:
