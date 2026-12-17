@@ -1,82 +1,82 @@
 {
-  "total_snapshots_used": 257440,
-  "unique_listings": 94149,
+  "total_snapshots_used": 250464,
+  "unique_listings": 91645,
   "weighting": "1 / nr_snapshot-uri per anunt (antrenare + metrici)",
   "selection": "MAE medie GroupKFold (3 fold-uri) pe train",
   "cv_results": {
     "Regresie Liniara": {
       "MAE_EUR": {
-        "mean": 2777.05,
-        "std": 25.5194
+        "mean": 2805.6333,
+        "std": 30.7307
       },
       "RMSE_EUR": {
-        "mean": 5788.0367,
-        "std": 48.5532
+        "mean": 5879.7733,
+        "std": 168.3214
       },
       "R2": {
-        "mean": 0.9032,
-        "std": 0.0021
+        "mean": 0.9009,
+        "std": 0.006
       },
       "MAPE_pct": {
-        "mean": 19.8033,
-        "std": 0.2151
+        "mean": 19.8167,
+        "std": 0.1898
       }
     },
     "Retea Neuronala": {
       "MAE_EUR": {
-        "mean": 2430.3433,
-        "std": 25.731
+        "mean": 2528.6333,
+        "std": 91.7106
       },
       "RMSE_EUR": {
-        "mean": 4791.3033,
-        "std": 61.4316
+        "mean": 4983.6,
+        "std": 221.2233
       },
       "R2": {
-        "mean": 0.9337,
-        "std": 0.002
+        "mean": 0.9287,
+        "std": 0.006
       },
       "MAPE_pct": {
-        "mean": 17.9167,
-        "std": 0.2007
+        "mean": 18.3633,
+        "std": 0.3997
       }
     },
     "Gradient Boosting": {
       "MAE_EUR": {
-        "mean": 2196.3,
-        "std": 21.5807
+        "mean": 2235.37,
+        "std": 19.3527
       },
       "RMSE_EUR": {
-        "mean": 4480.4867,
-        "std": 46.6793
+        "mean": 4566.2233,
+        "std": 169.7505
       },
       "R2": {
-        "mean": 0.942,
-        "std": 0.0016
+        "mean": 0.9402,
+        "std": 0.0045
       },
       "MAPE_pct": {
-        "mean": 16.3667,
-        "std": 0.1297
+        "mean": 16.6667,
+        "std": 0.2317
       }
     }
   },
   "test_results": {
     "Regresie Liniara": {
-      "MAE_EUR": 2766.82,
-      "RMSE_EUR": 6159.33,
-      "R2": 0.8891,
-      "MAPE_pct": 19.67
+      "MAE_EUR": 2735.51,
+      "RMSE_EUR": 5616.11,
+      "R2": 0.9103,
+      "MAPE_pct": 19.11
     },
     "Retea Neuronala": {
-      "MAE_EUR": 2289.16,
-      "RMSE_EUR": 4620.43,
-      "R2": 0.9376,
-      "MAPE_pct": 16.8
+      "MAE_EUR": 2297.15,
+      "RMSE_EUR": 4557.14,
+      "R2": 0.9409,
+      "MAPE_pct": 16.34
     },
     "Gradient Boosting": {
-      "MAE_EUR": 2100.3,
-      "RMSE_EUR": 4310.64,
-      "R2": 0.9457,
-      "MAPE_pct": 15.89
+      "MAE_EUR": 2163.02,
+      "RMSE_EUR": 4435.83,
+      "R2": 0.944,
+      "MAPE_pct": 15.74
     }
   },
   "best_model": "Gradient Boosting"

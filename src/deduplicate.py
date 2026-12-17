@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-"""Elimina din baza normalizata masinile publicate si pe Autovit, si pe Auto.ro.
+"""Elimina din baza normalizata anunturile care descriu aceeasi masina, fie ca sunt
+pe site-uri diferite (Autovit si Auto.ro), fie ca sunt republicate pe acelasi site.
 
-Se ruleaza dupa normalize_data.py, pe data/cars_normalized.db. Dintre cele doua
-anunturi se pastreaza cel de pe Autovit, care are mai multe campuri completate
-(versiune, putere, oras, vanzator); anuntul Auto.ro si snapshot-urile lui se sterg.
+Se ruleaza dupa normalize_data.py, pe data/cars_normalized.db. Se pastreaza un singur
+anunt: cel de pe Autovit (are mai multe campuri completate), iar pe acelasi site cel
+vazut cel mai recent. Celelalte se sterg impreuna cu snapshot-urile lor.
 
 Doua anunturi sunt considerate aceeasi masina daca au simultan:
   * aceeasi marca, model_family, an si EXACT acelasi kilometraj (minim 1.000 km,
     pentru ca masinile noi identice din stocul unui dealer nu pot fi deosebite);
   * acelasi judet (Bucuresti si Ilfov conteaza ca unul singur);
   * combustibil, putere si capacitate cilindrica fara contradictii. Daca puterea
-    lipseste la Auto.ro, se cauta in descriere ("150 CP", "110 kW");
-  * pret apropiat (max 15%, comparand toate snapshot-urile), dar numai cand
-    kilometrajul e rotund (ex. 200.000), pentru ca acela se repeta si la masini
-    diferite. Un kilometraj ca 161.387 identifica singur masina.
+    lipseste, se cauta in descriere ("150 CP", "110 kW").
 
-Anunturile repetate in cadrul aceluiasi site NU sunt atinse.
+Un kilometraj ca 161.387 identifica singur masina. Unul rotund (ex. 200.000) se repeta
+si la masini diferite, deci cere dovezi in plus:
+  * pret apropiat (max 15%, comparand toate snapshot-urile);
+  * pe acelasi site, si una dintre:
+      - aceeasi descriere;
+      - acelasi pret, daca nu stim ca vanzatorii sunt diferiti;
+      - acelasi vanzator, iar anunturile nu au fost active in acelasi timp (retras si
+        republicat). Daca sunt active simultan, pot fi doua masini din stocul lui.
+    Auto.ro nu ofera ID-ul vanzatorului, deci acolo conteaza doar descrierea si pretul.
 
 Exemple:
     python src/deduplicate.py --dry-run     # doar afiseaza, nu sterge nimic
@@ -26,7 +32,7 @@ import csv
 import re
 import sqlite3
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import closing
 from pathlib import Path
 
@@ -34,7 +40,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DB = REPO_ROOT / "data" / "cars_normalized.db"
 DEFAULT_REPORT = REPO_ROOT / "reports" / "duplicates_removed.csv"
 
-KEEP_SOURCE, DROP_SOURCE = "autovit", "autoro"
+PREFERRED_SOURCE = "autovit"
 EUR_TO_RON = 4.97          # la fel ca in train_models.py
 MIN_KM = 1_000
 MAX_PRICE_DIFF = 0.15
@@ -74,6 +80,26 @@ def price_diff(a, b):
     return min((abs(x - y) / min(x, y) for x in a["prices"] for y in b["prices"]), default=None)
 
 
+def normalized_text(text):
+    return " ".join((text or "").lower().split())
+
+
+def active_together(a, b):
+    """True daca perioadele in care au fost vazute anunturile se suprapun (la nivel de zi)."""
+    return a["first_seen"][:10] <= b["last_seen"][:10] and b["first_seen"][:10] <= a["last_seen"][:10]
+
+
+def looks_like_repost(a, b):
+    """Dovezi in plus pentru doua anunturi de pe acelasi site, cu acelasi kilometraj rotund."""
+    text = normalized_text(a["short_description"])
+    if text and text == normalized_text(b["short_description"]):
+        return True
+    sellers_known = bool(a["seller_id"] and b["seller_id"])
+    if sellers_known and a["seller_id"] != b["seller_id"]:
+        return False
+    return bool(a["prices"] & b["prices"]) or (sellers_known and not active_together(a, b))
+
+
 def same_car(a, b):
     """a si b au deja aceeasi marca, model_family, an, km si judet."""
     if not fuels_compatible(a["fuel"], b["fuel"]) or not powers_compatible(a, b):
@@ -83,7 +109,9 @@ def same_car(a, b):
     if a["mileage_km"] % 1000 != 0:
         return True
     diff = price_diff(a, b)
-    return diff is not None and diff <= MAX_PRICE_DIFF
+    if diff is None or diff > MAX_PRICE_DIFF:
+        return False
+    return a["source"] != b["source"] or looks_like_repost(a, b)
 
 
 def load_listings(conn):
@@ -95,34 +123,44 @@ def load_listings(conn):
         prices[source, listing_id].add(price / EUR_TO_RON if is_ron else price)
     rows = conn.execute(
         """SELECT source, listing_id, url, title, short_description, make, model_family, year,
-                  mileage_km, fuel, engine_cc, power_hp, region
+                  mileage_km, fuel, engine_cc, power_hp, region, version, created_at,
+                  seller_id, first_seen, last_seen
            FROM listings
            WHERE mileage_km >= ? AND make IS NOT NULL AND model_family IS NOT NULL
              AND year IS NOT NULL AND region IS NOT NULL""", (MIN_KM,))
     return [dict(r, prices=prices[r["source"], r["listing_id"]]) for r in rows]
 
 
-def find_duplicates(listings):
-    """Lista de perechi (anunt pastrat, anunt de sters); fiecare anunt de sters apare o singura data."""
-    def key(x):
-        return x["make"], x["model_family"], x["year"], x["mileage_km"], region_key(x["region"])
+def preference(x):
+    """Cheie de sortare: anuntul care merita pastrat este primul."""
+    filled = sum(v not in (None, "") for v in x.values())
+    last_day = int(x["last_seen"][:10].replace("-", ""))
+    return x["source"] != PREFERRED_SOURCE, -last_day, -filled, -int(x["listing_id"])
 
-    kept = defaultdict(list)
+
+def find_duplicates(listings):
+    """Lista de perechi (anunt pastrat, anunt de sters). Fiecare anunt sters se potriveste
+    direct cu cel pastrat, iar anunturile pastrate nu se mai potrivesc intre ele."""
+    groups = defaultdict(list)
     for x in listings:
-        if x["source"] == KEEP_SOURCE:
-            kept[key(x)].append(x)
+        groups[x["make"], x["model_family"], x["year"], x["mileage_km"], region_key(x["region"])].append(x)
 
     pairs = []
-    for x in listings:
-        if x["source"] != DROP_SOURCE:
-            continue
-        matches = [k for k in kept.get(key(x), []) if same_car(k, x)]
-        if matches:
-            def rank(k):
-                diff = price_diff(k, x)
-                return (diff is None, diff or 0, k["listing_id"])
-            pairs.append((min(matches, key=rank), x))
+    for group in groups.values():
+        kept = []
+        for x in sorted(group, key=preference):
+            match = next((k for k in kept if same_car(k, x)), None)
+            if match:
+                pairs.append((match, x))
+            else:
+                kept.append(x)
     return pairs
+
+
+def pair_type(kept, dropped):
+    if kept["source"] != dropped["source"]:
+        return "intre site-uri"
+    return f"acelasi site ({kept['source']})"
 
 
 def delete_listings(conn, listings):
@@ -138,13 +176,15 @@ def write_report(pairs, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow(["make", "model_family", "year", "mileage_km", "region", "price_kept_eur", "price_removed_eur",
-                    "min_price_diff_pct", "kept_id", "removed_id", "kept_url", "removed_url"])
+        w.writerow(["type", "make", "model_family", "year", "mileage_km", "region", "price_kept_eur", "price_removed_eur",
+                    "min_price_diff_pct", "same_seller", "kept_id", "removed_id", "kept_url", "removed_url"])
         for k, d in pairs:
             diff = price_diff(k, d)
-            w.writerow([k["make"], k["model_family"], k["year"], k["mileage_km"], k["region"],
+            w.writerow([pair_type(k, d), k["make"], k["model_family"], k["year"], k["mileage_km"], k["region"],
                         *("/".join(f"{p:.0f}" for p in sorted(x["prices"])) for x in (k, d)),
                         "" if diff is None else round(diff * 100, 1),
+                        "" if not (k["seller_id"] and d["seller_id"]) else
+                        "da" if k["seller_id"] == d["seller_id"] else "nu",
                         k["listing_id"], d["listing_id"], k["url"], d["url"]])
 
 
@@ -154,7 +194,7 @@ def count_rows(conn):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="Elimina masinile publicate si pe Autovit, si pe Auto.ro.")
+    p = argparse.ArgumentParser(description="Elimina anunturile duplicate, intre site-uri si de pe acelasi site.")
     p.add_argument("--db", type=Path, default=DEFAULT_DB, help="baza normalizata (modificata pe loc)")
     p.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="CSV cu perechile gasite")
     p.add_argument("--dry-run", action="store_true", help="afiseaza duplicatele fara sa modifice baza sau raportul")
@@ -166,11 +206,13 @@ def main(argv=None):
         before = count_rows(conn)
         pairs = find_duplicates(load_listings(conn))
         for k, d in pairs:
-            show = [", ".join(f"{p:,.0f}" for p in sorted(x["prices"])) or "?" for x in (k, d)]
+            show = ["/".join(f"{p:,.0f}" for p in sorted(x["prices"])) or "?" for x in (k, d)]
             print(f"  {k['make']} {k['model_family']} {k['year']}, {k['mileage_km']:,} km, {k['region']}: "
-                  f"autovit {k['listing_id']} ({show[0]} EUR) <- autoro {d['listing_id']} ({show[1]} EUR)")
-        kept = len({k["listing_id"] for k, _ in pairs})
-        print(f"\nAnunturi Auto.ro care exista si pe Autovit: {len(pairs)} (corespund la {kept} anunturi Autovit)")
+                  f"pastrat {k['source']} {k['listing_id']} ({show[0]} EUR), "
+                  f"duplicat {d['source']} {d['listing_id']} ({show[1]} EUR)")
+        print(f"\nAnunturi duplicate gasite: {len(pairs)}")
+        for kind, n in sorted(Counter(pair_type(k, d) for k, d in pairs).items()):
+            print(f"  {kind}: {n}")
         if args.dry_run:
             print("Dry-run: baza nu a fost modificata.")
             return

@@ -14,7 +14,8 @@ import deduplicate as dd  # noqa: E402
 def car(source, listing_id="1", prices=(10000,), **changes):
     base = dict(source=source, listing_id=listing_id, url=f"http://{source}/{listing_id}", title="Skoda Octavia",
                 short_description=None, make="Skoda", model_family="Octavia", year=2018, mileage_km=161387,
-                fuel="diesel", engine_cc=1968, power_hp=150, region="Cluj")
+                fuel="diesel", engine_cc=1968, power_hp=150, region="Cluj", version=None, created_at=None,
+                seller_id=None, first_seen="2026-11-05T10:00:00+00:00", last_seen="2026-12-12T10:00:00+00:00")
     return {**base, **changes, "prices": set(prices)}
 
 
@@ -63,8 +64,43 @@ class MatchingTests(unittest.TestCase):
         self.assertTrue(dd.fuels_compatible("plugin-hybrid", "other"))
         self.assertFalse(dd.fuels_compatible("plugin-hybrid", "diesel"))
 
-    def test_same_site_reposts_are_not_touched(self):
-        self.assertEqual(dd.find_duplicates([car("autoro", "1"), car("autoro", "2")]), [])
+
+class SameSiteTests(unittest.TestCase):
+    OLD = {"first_seen": "2026-11-05T10:00:00+00:00", "last_seen": "2026-11-18T10:00:00+00:00"}
+    NEW = {"first_seen": "2026-12-01T10:00:00+00:00", "last_seen": "2026-12-12T10:00:00+00:00"}
+
+    def matches(self, a=None, b=None, km=200000):
+        """Implicit: km rotund, acelasi vanzator, preturi diferite cu 5%, descrieri diferite, active simultan."""
+        base_a = {"mileage_km": km, "seller_id": "s1", "short_description": "Pure"}
+        base_b = {"mileage_km": km, "seller_id": "s1", "short_description": "HSE", "prices": (10500,)}
+        return bool(dd.find_duplicates([car("autovit", "1", **{**base_a, **(a or {})}),
+                                        car("autovit", "2", **{**base_b, **(b or {})})]))
+
+    def test_two_similar_cars_in_dealer_stock_are_kept(self):
+        self.assertFalse(self.matches())
+
+    def test_withdrawn_and_reposted_by_same_seller(self):
+        self.assertTrue(self.matches(self.OLD, self.NEW))
+        self.assertFalse(self.matches(self.OLD, {**self.NEW, "seller_id": "s2"}))
+        self.assertFalse(self.matches(self.OLD, {**self.NEW, "prices": (14000,)}))
+
+    def test_same_description(self):
+        self.assertTrue(self.matches(b={"short_description": " pure ", "seller_id": "s2"}))
+        self.assertFalse(self.matches({"short_description": ""}, {"short_description": ""}))
+
+    def test_same_price(self):
+        self.assertTrue(self.matches(b={"prices": (10000,)}))
+        self.assertTrue(self.matches(b={"prices": (10000,), "seller_id": None}))
+        self.assertFalse(self.matches(b={"prices": (10000,), "seller_id": "s2"}))
+
+    def test_exact_mileage_is_enough(self):
+        self.assertTrue(self.matches(b={"seller_id": "s2"}, km=161387))
+
+    def test_keeps_most_recent_and_prefers_autovit(self):
+        old, new = car("autovit", "9", **self.OLD), car("autovit", "1", **self.NEW)
+        pairs = dd.find_duplicates([car("autoro", "5"), old, new])
+        self.assertEqual({k["listing_id"] for k, _ in pairs}, {"1"})
+        self.assertEqual({d["listing_id"] for _, d in pairs}, {"9", "5"})
 
 
 def make_db(path, cars):
