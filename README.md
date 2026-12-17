@@ -28,7 +28,7 @@ src/
   enrich_autoro_details.py  # completeaza campurile NULL Auto.ro din pagina fiecarui anunt
   db_report.py              # raport cu valorile NULL dintr-o baza, cu comparatie inainte/dupa
   normalize_data.py         # aduce datele celor doua site-uri la aceeasi forma
-  deduplicate.py            # elimina masinile publicate pe ambele site-uri
+  deduplicate.py            # elimina anunturile duplicate (intre site-uri si pe acelasi site)
   database_merger.py        # uneste mai multe fisiere .db si elimina duplicatele
 tests/
   fixtures/                 # pagini reale de anunt Auto.ro, folosite de teste
@@ -187,18 +187,19 @@ python src/normalize_data.py a.db b.db -o data/rezultat.db    # alte fisiere
 
 La final scriptul afiseaza marcile si modelele care apar doar pe un site. Daca dupa un scrape nou apare aceeasi masina scrisa altfel, se adauga un alias in `MAKE_ALIASES` / `MODEL_ALIASES` din script.
 
-### Eliminarea duplicatelor intre site-uri (`src/deduplicate.py`)
+### Eliminarea duplicatelor (`src/deduplicate.py`)
 
-Unele masini sunt publicate si pe Autovit, si pe Auto.ro. Scriptul pastreaza anuntul Autovit (are mai multe campuri completate) si sterge din `data/cars_normalized.db` anuntul Auto.ro, impreuna cu snapshot-urile lui. `normalize_data.py` reconstruieste baza de la zero, deci **deduplicarea trebuie rulata din nou dupa fiecare normalizare**.
+Unele masini sunt publicate si pe Autovit, si pe Auto.ro, iar altele sunt republicate pe acelasi site cu un ID nou. Scriptul pastreaza in `data/cars_normalized.db` un singur anunt per masina si le sterge pe celelalte, impreuna cu snapshot-urile lor. Intre site-uri se pastreaza anuntul Autovit (are mai multe campuri completate), iar pe acelasi site cel vazut cel mai recent. `normalize_data.py` reconstruieste baza de la zero, deci **deduplicarea trebuie rulata din nou dupa fiecare normalizare**.
 
 ```bash
 python src/deduplicate.py --dry-run   # doar afiseaza perechile gasite
 python src/deduplicate.py             # sterge duplicatele
 ```
 
-* Doua anunturi sunt aceeasi masina daca au aceeasi marca, `model_family`, an, judet si exact acelasi kilometraj (minim 1.000 km), iar combustibilul, puterea si capacitatea cilindrica nu se contrazic. Daca kilometrajul e rotund (multiplu de 1.000), si pretul trebuie sa difere cu cel mult 15%.
-* Perechile eliminate, cu link-urile ambelor anunturi, se salveaza in `reports/duplicates_removed.csv`.
-* Anunturile repetate in cadrul aceluiasi site nu sunt atinse.
+* Doua anunturi sunt aceeasi masina daca au aceeasi marca, `model_family`, an, judet si exact acelasi kilometraj (minim 1.000 km), iar combustibilul, puterea si capacitatea cilindrica nu se contrazic.
+* Daca kilometrajul e rotund (multiplu de 1.000), pretul trebuie sa difere cu cel mult 15%. Pe acelasi site se cere in plus aceeasi descriere, acelasi pret (daca vanzatorii nu sunt diferiti) sau acelasi vanzator cu anunturi care nu au fost active in acelasi timp.
+* Auto.ro nu ofera ID-ul vanzatorului, deci acolo conteaza doar datele masinii, pretul si descrierea.
+* Perechile eliminate, cu tipul duplicatului si link-urile ambelor anunturi, se salveaza in `reports/duplicates_removed.csv`.
 
 ---
 
