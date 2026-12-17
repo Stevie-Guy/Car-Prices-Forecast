@@ -28,6 +28,7 @@ src/
   enrich_autoro_details.py  # completeaza campurile NULL Auto.ro din pagina fiecarui anunt
   db_report.py              # raport cu valorile NULL dintr-o baza, cu comparatie inainte/dupa
   normalize_data.py         # aduce datele celor doua site-uri la aceeasi forma
+  deduplicate.py            # elimina masinile publicate pe ambele site-uri
   database_merger.py        # uneste mai multe fisiere .db si elimina duplicatele
 tests/
   fixtures/                 # pagini reale de anunt Auto.ro, folosite de teste
@@ -185,6 +186,19 @@ python src/normalize_data.py a.db b.db -o data/rezultat.db    # alte fisiere
 ```
 
 La final scriptul afiseaza marcile si modelele care apar doar pe un site. Daca dupa un scrape nou apare aceeasi masina scrisa altfel, se adauga un alias in `MAKE_ALIASES` / `MODEL_ALIASES` din script.
+
+### Eliminarea duplicatelor intre site-uri (`src/deduplicate.py`)
+
+Unele masini sunt publicate si pe Autovit, si pe Auto.ro. Scriptul pastreaza anuntul Autovit (are mai multe campuri completate) si sterge din `data/cars_normalized.db` anuntul Auto.ro, impreuna cu snapshot-urile lui. `normalize_data.py` reconstruieste baza de la zero, deci **deduplicarea trebuie rulata din nou dupa fiecare normalizare**.
+
+```bash
+python src/deduplicate.py --dry-run   # doar afiseaza perechile gasite
+python src/deduplicate.py             # sterge duplicatele
+```
+
+* Doua anunturi sunt aceeasi masina daca au aceeasi marca, `model_family`, an, judet si exact acelasi kilometraj (minim 1.000 km), iar combustibilul, puterea si capacitatea cilindrica nu se contrazic. Daca kilometrajul e rotund (multiplu de 1.000), si pretul trebuie sa difere cu cel mult 15%.
+* Perechile eliminate, cu link-urile ambelor anunturi, se salveaza in `reports/duplicates_removed.csv`.
+* Anunturile repetate in cadrul aceluiasi site nu sunt atinse.
 
 ---
 
