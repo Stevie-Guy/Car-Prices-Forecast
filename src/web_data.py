@@ -39,6 +39,7 @@ MAX_YEAR = 2026  # Match train_models.CURRENT_YEAR, not the server's wall clock.
 MAX_PAGE_SIZE = 100
 FEATURED_MIN_LISTINGS = 300  # candidates for the dashboard's random models
 TREND_MIN_LISTINGS = 30  # on both compared days, otherwise one car can move the median
+YEAR_MIN_LISTINGS = 10  # below this, one car can move the median of a manufacturing year
 SIMILAR_YEARS = 3  # similar listings: at most this far from the requested year
 COMPLETE_DAY_SHARE = 0.5  # of the largest collection; smaller days are partial
 CONTEXT_COVERAGE = 0.95  # share of listings whose region/seller/VAT mix fills empty form fields
@@ -264,6 +265,20 @@ def _trend(make, model_family, total, days):
             variation_pct=math.expm1(max(levels) - min(levels)) * 100,
             reliable=min(first["listing_count"], last["listing_count"]) >= TREND_MIN_LISTINGS,
         )
+    return result
+
+
+def _by_year(rows):
+    """Asking price per manufacturing year, for the listings of one collection day."""
+    years = {}
+    for row in rows:
+        years.setdefault(int(row["year"]), []).append(row["price_eur"])
+    result = []
+    for year, prices in sorted(years.items()):
+        if len(prices) >= YEAR_MIN_LISTINGS:
+            deciles = quantiles(prices, n=10, method="inclusive")
+            result.append({"year": year, "median_price_eur": median(prices), "listing_count": len(prices),
+                           "low_eur": deciles[0], "high_eur": deciles[-1]})
     return result
 
 
@@ -509,7 +524,9 @@ class MarketData:
         days = {}
         for row in latest.values():
             days.setdefault(row["date"], []).append(row)
-        return _trend(make, model_family, total, days) if days else None
+        if not days:
+            return None
+        return {**_trend(make, model_family, total, days), "by_year": _by_year(days[max(days)])}
 
     def popular_models(self, min_listings=None) -> list[dict]:
         """Make/model pairs with enough raw listings for a meaningful daily median."""

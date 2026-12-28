@@ -200,6 +200,9 @@ jumătăți este 7,3 puncte procentuale la mediană și 1,5 la indicele ajustat.
 - `adjusted_series` pornește de la mediana de azi; `series` rămâne mediana brută;
 - `same_cars`: câte anunțuri prezente în prima și ultima zi s-au ieftinit/scumpit;
 - `explore` întoarce același obiect în `trend` când sunt alese marca și modelul, cu orice alte filtre;
+- în plus, `explore` are `trend.by_year`: mediana, percentilele 10–90 și numărul de anunțuri pe an de
+  fabricație, din ultima colectare completă; anii cu sub 10 anunțuri lipsesc. Compară mașini diferite
+  la aceeași dată, deci nu măsoară direct deprecierea;
 - intră doar zilele cu colectare completă (cel puțin 50% din cea mai mare zi);
 - sub 10 anunțuri într-o zi nu se calculează evoluția; clasamentul general cere minimum 30
   în prima și în ultima zi.

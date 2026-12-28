@@ -562,7 +562,7 @@ details[open] > summary > svg:last-child { transform: rotate(180deg); }
 .featured-same { display: block; margin-top: 3px; color: var(--muted); }
 .market-change { margin-top: 12px; font-size: 13px; }
 .chart-panel .segmented { flex-shrink: 0; }
-@media (max-width: 720px) { .chart-panel .section-heading { flex-wrap: wrap; } }
+.chart-panel .section-heading { flex-wrap: wrap; }
 
 /* Dashboard și carduri: titlu în panou, mai puțin text */
 .dashboard-layout { margin-top: 34px; }
@@ -733,3 +733,12 @@ a.page-number[aria-current]:hover { background: var(--navy); }
 .selection-head > .car-photo { flex: 0 0 210px; }
 .section-heading .selection-note { font-size: 10.5px; }
 @media (max-width: 720px) { .selection-head { flex-direction: column; align-items: stretch; width: 100%; gap: 14px; } .selection-head > .car-photo { flex: none; } }
+
+/* Explorare: anunțurile care și-au schimbat prețul și prețul pe an de fabricație */
+.same-cars { margin-top: 18px; padding-top: 16px; border-top: 1px solid #edf0f2; font-size: 12px; color: var(--muted); }
+.same-cars ul { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 8px 0 0; padding: 0; list-style: none; }
+.same-cars strong { color: var(--navy); font-size: 15px; }
+.same-cars .down strong { color: #b64238; }
+.same-cars .up strong { color: #2f7d5b; }
+.legend-range { width: 8px; height: 14px; border-radius: 3px; }
+.year-chart .chart-topline { justify-content: flex-start; gap: 18px; }

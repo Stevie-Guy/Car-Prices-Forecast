@@ -66,6 +66,27 @@ describe('server-side exploration', () => {
     expect(document.querySelector('.chart-change .delta')?.textContent).toBe('+12,5%');
     expect([...document.querySelectorAll('.chart-point')].map(node => node.getAttribute('aria-label')?.match(/: (\S+%)/)?.[1])).toEqual(['+25%', '0%', '+12,5%']);
   });
+  it('shows the price per manufacturing year and how many listings got cheaper', async () => {
+    const year = (value: number, price: number) => ({ year: value, median_price_eur: price, listing_count: 20, low_eur: price - 1000, high_eur: price + 1000 });
+    const spy = vi.spyOn(api, 'explore').mockResolvedValue({ ...empty, total: 300, series: trend.series, trend: { ...trend, by_year: [year(2015, 7000), year(2016, 8000), year(2019, 12000)] } });
+    const { unmount } = render(<Explorer {...props} />);
+    const tab = await screen.findByRole('button', { name: 'Preț pe ani' });
+    expect(document.querySelector('.same-cars')?.textContent).toContain('40 ieftinite (40%)');
+    expect(document.querySelector('.year-chart')).toBeNull();
+    fireEvent.click(tab);
+    expect(tab.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelectorAll('.price-chart')).toHaveLength(1);
+    expect(document.querySelector('.same-cars')).toBeNull();
+    const points = document.querySelectorAll('.year-chart .chart-point');
+    expect(points[2].getAttribute('aria-label')).toBe('2019: 12.000 EUR, majoritatea între 11.000 și 13.000 EUR, 20 anunțuri');
+    // 2016 și 2019 nu sunt ani consecutivi: linia se întrerupe.
+    expect(document.querySelector('.year-chart .chart-line')?.getAttribute('d')?.match(/M/g)).toHaveLength(2);
+    unmount();
+    spy.mockResolvedValue({ ...empty, total: 300, series: trend.series, trend: { ...trend, by_year: [year(2015, 7000)] } });
+    render(<Explorer {...props} />);
+    await screen.findByText('300 anunțuri');
+    expect(screen.queryByRole('button', { name: 'Preț pe ani' })).toBeNull();
+  });
   it('keeps filters, sorting and page in the address, with numbered page links', async () => {
     const spy = vi.spyOn(api, 'explore').mockImplementation(async query => ({ ...empty, total: 400, page: Number(query.get('page')) }));
     const last = () => Object.fromEntries(spy.mock.calls[spy.mock.calls.length - 1][0]);

@@ -184,6 +184,24 @@ class HealthAndMetadataTests(DatabaseCase):
         self.assertEqual(self.market.metadata()["total_listings"], 2)
         self.assertEqual(self.market.categories()["make"], ["BMW", "Dacia"])
 
+    def test_by_year_uses_the_last_collection_and_skips_rare_years(self):
+        for index in range(20):
+            year = 2015 if index < 10 else 2018
+            self.listing(f"y{index}", year=year)
+            self.snapshot(f"y{index}", 50_000, at=DAY_ONE + "T08:00:00Z")
+            self.snapshot(f"y{index}", (index % 10 + 1) * 1000 + (year - 2015) * 1000, at=DAY_TWO + "T08:00:00Z")
+        for index in range(9):
+            self.one(f"rare{index}", year=2020)
+            self.snapshot(f"rare{index}", 9000, at=DAY_TWO + "T08:00:00Z")
+        trend = self.market.explore(make="BMW", model_family="Seria 3")["trend"]
+        self.assertEqual([(p["year"], p["median_price_eur"], p["listing_count"]) for p in trend["by_year"]],
+                         [(2015, 5500, 10), (2018, 8500, 10)])
+        self.assertAlmostEqual(trend["by_year"][0]["low_eur"], 1900)
+        self.assertAlmostEqual(trend["by_year"][0]["high_eur"], 9100)
+        only = self.market.explore(make="BMW", model_family="Seria 3", year_min=2018)["trend"]
+        self.assertEqual([p["year"] for p in only["by_year"]], [2018])
+        self.assertIsNone(self.market.explore(make="BMW")["trend"])
+
     def test_vat_categories_follow_training_presence_with_null_as_no(self):
         self.assertEqual(self.market.categories()["vat"], [])
         self.one("yes-only", vat=1)

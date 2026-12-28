@@ -105,6 +105,8 @@ export interface Policy {
   notes: string[];
 }
 export interface DailyPoint { date: string; median_price_eur: number; listing_count: number }
+/** Prețurile unui an de fabricație în ultima colectare; `low`–`high` cuprinde 80% dintre anunțuri. */
+export interface YearPoint { year: number; median_price_eur: number; listing_count: number; low_eur: number; high_eur: number }
 export interface Exploration {
   items: Listing[];
   total: number;
@@ -132,6 +134,8 @@ export interface ModelTrend {
   typical_low_eur: number;
   typical_high_eur: number;
   median_year: number;
+  /** Doar în `explore`; anii cu puține anunțuri lipsesc. */
+  by_year?: YearPoint[];
   median_mileage_km: number | null;
   reliable: boolean;
 }
