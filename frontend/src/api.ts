@@ -1,4 +1,4 @@
-import type { ApiErrorBody, Exploration, ListingDetail, Metadata, PredictInput, Prediction } from './types';
+import type { ApiErrorBody, Exploration, Listing, ListingDetail, Metadata, ModelTrend, PredictInput, Prediction, TrendRanking } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, public detail: ApiErrorBody['error']) {
@@ -41,5 +41,8 @@ export const api = {
   metadata: (signal: AbortSignal) => request<Metadata>('/metadata', { signal }),
   predict: (input: PredictInput, signal: AbortSignal) => request<Prediction>('/predict', { method: 'POST', body: JSON.stringify(input), signal }),
   explore: (query: URLSearchParams, signal: AbortSignal) => request<Exploration>(`/explore?${query}`, { signal }),
+  similar: (query: URLSearchParams, signal: AbortSignal) => request<{ items: Listing[] }>(`/similar?${query}`, { signal }),
+  featured: (count: number, signal: AbortSignal) => request<{ items: ModelTrend[] }>(`/featured?count=${count}`, { signal }),
+  trends: (query: URLSearchParams, signal: AbortSignal) => request<TrendRanking>(`/trends?${query}`, { signal }),
   listing: (source: string, id: string, signal: AbortSignal) => request<ListingDetail>(`/listings/${encodeURIComponent(source)}/${encodeURIComponent(id)}`, { signal }),
 };

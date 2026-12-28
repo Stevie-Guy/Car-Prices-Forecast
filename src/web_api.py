@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
@@ -18,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .inference import LIMITS, build_features, predict_car, price_interval
+from .inference import CONTEXT_FIELDS, LIMITS, build_features, predict_car_mix, price_interval
 from .predict_price import match_category
 from .web_data import MarketData
 from .web_model import PriceModel
@@ -35,11 +36,13 @@ class PredictionInput(BaseModel):
     year: Annotated[int, Field(ge=1990, le=2100)]
     mileage_km: Annotated[int, Field(ge=0, le=1_000_000)]
     fuel: Category
-    region: Category
-    seller_type: Category
-    vat: Literal["yes", "no"]
+    # Measured on held-out listings: together they change the error by ~60 EUR, so they are optional.
+    region: Category | None = None
+    seller_type: Category | None = None
+    vat: Literal["yes", "no"] | None = None
     engine_cc: Annotated[int | None, Field(ge=500, le=8000)] = None
     power_hp: Annotated[int | None, Field(ge=20, le=1200)] = None
+    model_name: Annotated[str | None, Field(max_length=100)] = None
     allow_unknown_categories: bool = False
 
 
@@ -72,13 +75,21 @@ def create_app(db_path: Path | None = None, model_path: Path | None = None,
     model_file = model_path or Path(os.environ.get("CAR_MODEL_PATH", ROOT / "models/best_price_model.joblib"))
     report_file = report_path or ROOT / "reports/model_comparison.json"
 
+    def warm_trends():
+        try:
+            db.trends()
+        except (sqlite3.Error, OSError):
+            pass  # A missing DB is a supported state; the routes report it.
+
     @asynccontextmanager
     async def lifespan(application):
         # Exactly once per process, not per request. A missing model is a supported state.
         application.state.price_model = model_service or PriceModel(model_file)
+        # The model ranking scans the whole DB (seconds); prepare it before the first visit.
+        threading.Thread(target=warm_trends, daemon=True).start()
         yield
 
-    application = FastAPI(title="Reper Auto · API local", version="1.0.0", lifespan=lifespan)
+    application = FastAPI(title="Boleezi · API local", version="1.0.0", lifespan=lifespan)
     application.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
 
     @application.exception_handler(ApiProblem)
@@ -116,6 +127,17 @@ def create_app(db_path: Path | None = None, model_path: Path | None = None,
 
     def model():
         return application.state.price_model
+
+    def context_mix(known):
+        """Market mix for empty region/seller/VAT; without a DB, the most frequent training value."""
+        try:
+            mix = db.context_mix()
+        except (sqlite3.Error, OSError):
+            mix = []
+        if mix:
+            return mix
+        fallback = {field: (known.get(field) or [None])[0] for field in CONTEXT_FIELDS}
+        return [{**fallback, "weight": 1.0}] if all(fallback.values()) else []
 
     def require_database():
         health = db.health()
@@ -159,8 +181,12 @@ def create_app(db_path: Path | None = None, model_path: Path | None = None,
         service = model()
         if service.bundle is None:
             raise ApiProblem(503, "model_unavailable", service.message)
-        bundle = service.bundle
-        values = payload.model_dump(exclude={"allow_unknown_categories"})
+        bundle = service.get(payload.model_name)
+        if bundle is None:
+            raise ApiProblem(422, "validation_error", "Modelul ales nu este disponibil.", {
+                "model_name": {"message": "Alege unul dintre modelele disponibile."},
+            })
+        values = payload.model_dump(exclude={"allow_unknown_categories", "model_name"})
         if values["year"] > bundle["current_year"]:
             raise ApiProblem(422, "validation_error", "Anul depășește anul de referință al modelului.", {
                 "year": {"message": f"Alege un an între 1990 și {bundle['current_year']}."},
@@ -168,6 +194,8 @@ def create_app(db_path: Path | None = None, model_path: Path | None = None,
         known = bundle.get("known_categories") or {}
         unknown, warnings_list = {}, []
         for field in CATEGORY_FIELDS:
+            if values[field] is None:
+                continue  # optional field left empty: averaged over the market mix below
             options = known.get(field)
             if field == "model_family" and known.get("models_by_make"):
                 options = known["models_by_make"].get(values["make"], [])
@@ -187,13 +215,15 @@ def create_app(db_path: Path | None = None, model_path: Path | None = None,
         for field in unknown:
             warnings_list.append(f"Categorie nevăzută la antrenare: {field} = {values[field]}. Estimarea poate fi mai puțin fiabilă.")
         try:
-            price = predict_car(bundle["pipeline"], build_features(values, bundle["current_year"]))
+            price = predict_car_mix(bundle["pipeline"], build_features(values, bundle["current_year"]),
+                                    context_mix(known))
         except Exception:
             raise ApiProblem(503, "inference_failed", "Modelul nu a putut produce o estimare validă pentru aceste date. Nu s-a generat un preț de rezervă.") from None
         margin = price_interval(price, bundle["metrics"]["MAE_EUR"])
         if not margin["available"]:
             warnings_list.append("Limita de 500 EUR face marja euristică necoerentă pentru acest preț; marja nu este afișabilă.")
-        return {"price_eur": price, "interval": margin, "model": service.metadata(),
+        used = {key: bundle.get(key) for key in ("model_name", "current_year", "data_period", "metrics")}
+        return {"price_eur": price, "interval": margin, "model": used,
                 "input": values, "warnings": warnings_list}
 
     @application.get("/api/explore")
@@ -216,6 +246,36 @@ def create_app(db_path: Path | None = None, model_path: Path | None = None,
             })
         return db.explore(make=make, model_family=model_family, fuel=fuel, region=region, source=source,
                           year_min=year_min, year_max=year_max, page=page, page_size=page_size, sort=sort)
+
+    @application.get("/api/similar")
+    def similar(
+        make: Annotated[str, Query(min_length=1, max_length=100)],
+        model_family: Annotated[str, Query(min_length=1, max_length=100)],
+        fuel: Annotated[str, Query(min_length=1, max_length=100)],
+        year: Annotated[int, Query(ge=1990, le=2100)],
+        mileage_km: Annotated[int, Query(ge=0, le=1_000_000)],
+        power_hp: Annotated[int | None, Query(ge=20, le=1200)] = None,
+        engine_cc: Annotated[int | None, Query(ge=500, le=8000)] = None,
+        limit: Annotated[int, Query(ge=1, le=20)] = 6,
+    ):
+        require_database()
+        return db.similar(make=make, model_family=model_family, fuel=fuel, year=year, mileage_km=mileage_km,
+                          power_hp=power_hp, engine_cc=engine_cc, limit=limit)
+
+    @application.get("/api/featured")
+    def featured(count: Annotated[int, Query(ge=1, le=8)] = 4):
+        require_database()
+        return {"items": db.featured(count)}
+
+    @application.get("/api/trends")
+    def trends(
+        make: Annotated[str | None, Query(max_length=100)] = None,
+        order: Literal["name", "variation", "down", "up"] = "name",
+        limit: Annotated[int, Query(ge=1, le=500)] = 12,
+        q: Annotated[str | None, Query(max_length=100)] = None,
+    ):
+        require_database()
+        return db.trends(make=make, order=order, limit=limit, query=q)
 
     @application.get("/api/listings/{source}/{listing_id}")
     def listing_history(source: str, listing_id: str):

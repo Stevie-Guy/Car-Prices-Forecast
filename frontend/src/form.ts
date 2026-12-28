@@ -1,14 +1,12 @@
 import type { Categories, FieldIssue, Limits, PredictInput } from './types';
 
+// Județul, tipul vânzătorului și TVA-ul lipsesc intenționat: pe anunțuri de test schimbă eroarea cu ~60 EUR.
 export interface CarForm {
-  make: string; model_family: string; year: string; mileage_km: string; fuel: string;
-  region: string; seller_type: string; vat: 'yes' | 'no'; engine_cc: string; power_hp: string;
+  make: string; model_family: string; year: string; mileage_km: string; fuel: string; engine_cc: string; power_hp: string;
 }
 export type FormField = keyof CarForm;
 export type FormErrors = Partial<Record<FormField, FieldIssue>>;
-export const emptyForm: CarForm = {
-  make: '', model_family: '', year: '', mileage_km: '', fuel: '', region: '', seller_type: '', vat: 'no', engine_cc: '', power_hp: '',
-};
+export const emptyForm: CarForm = { make: '', model_family: '', year: '', mileage_km: '', fuel: '', engine_cc: '', power_hp: '' };
 export const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('ro-RO').trim();
 export function parseInteger(value: string): number | null {
   // Dots and spaces are Romanian thousands separators, not decimal fractions.
@@ -24,14 +22,17 @@ export function modelsFor(make: string, categories: Categories): string[] {
   const key = Object.keys(categories.models_by_make).find(key => normalize(key) === normalize(make));
   return key ? categories.models_by_make[key] : [];
 }
+/** Electricele nu au cilindree; pentru restul, capacitatea și puterea sunt obligatorii. */
+export const engineOptional = (fuel: string) => fuel === 'electric';
 export function validateForm(form: CarForm, limits: Limits): FormErrors {
   const errors: FormErrors = {};
-  for (const field of ['make', 'model_family', 'fuel', 'region', 'seller_type'] as const) {
+  for (const field of ['make', 'model_family', 'fuel'] as const) {
     if (!form[field].trim()) errors[field] = { message: 'Completează acest câmp.' };
     else if (form[field].trim().length > 100) errors[field] = { message: 'Folosește cel mult 100 de caractere.' };
   }
   for (const field of ['year', 'mileage_km', 'engine_cc', 'power_hp'] as const) {
-    if ((field === 'engine_cc' || field === 'power_hp') && !form[field].trim()) continue;
+    if (field === 'engine_cc' && engineOptional(form.fuel) && !form[field].trim()) continue;
+    if (!form[field].trim()) { errors[field] = { message: 'Completează acest câmp.' }; continue; }
     const val = parseInteger(form[field]);
     const range = limits[field];
     if (val === null) errors[field] = { message: 'Introdu un număr întreg, folosind doar cifre (ex. 180000).' };
@@ -39,11 +40,10 @@ export function validateForm(form: CarForm, limits: Limits): FormErrors {
   }
   return errors;
 }
-export function toInput(form: CarForm, allowUnknown: boolean): PredictInput {
+export function toInput(form: CarForm, allowUnknown: boolean, modelName: string | null = null): PredictInput {
   return {
     make: form.make.trim(), model_family: form.model_family.trim(), year: parseInteger(form.year)!,
-    mileage_km: parseInteger(form.mileage_km)!, fuel: form.fuel.trim(), region: form.region.trim(),
-    seller_type: form.seller_type.trim(), vat: form.vat, engine_cc: parseInteger(form.engine_cc),
-    power_hp: parseInteger(form.power_hp), allow_unknown_categories: allowUnknown,
+    mileage_km: parseInteger(form.mileage_km)!, fuel: form.fuel.trim(), engine_cc: parseInteger(form.engine_cc),
+    power_hp: parseInteger(form.power_hp), model_name: modelName, allow_unknown_categories: allowUnknown,
   };
 }

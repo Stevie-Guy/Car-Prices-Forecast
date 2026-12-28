@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { compatibleModel, emptyForm, modelsFor, normalize, parseInteger, toInput, validateForm } from '../form';
 import { metadata } from './fixtures';
-const filled = { ...emptyForm, make: ' Volkswagen ', model_family: 'Golf', year: '2019', mileage_km: '180.000', fuel: 'petrol-cng', region: 'Cluj', seller_type: 'CrosslistedSeller' };
+const filled = { ...emptyForm, make: ' Volkswagen ', model_family: 'Golf', year: '2019', mileage_km: '180.000', fuel: 'petrol-cng', engine_cc: '1.398', power_hp: '110' };
 describe('Romanian form semantics', () => {
   it('parses exact integers and Romanian thousands separators without treating empty as zero', () => {
     expect(parseInteger('180.000')).toBe(180000); expect(parseInteger('180 000')).toBe(180000);
     expect(parseInteger('0')).toBe(0);
     for (const value of ['', ' ', '-1', '10,5', 'abc', '1e5', 'Infinity']) expect(parseInteger(value)).toBeNull();
   });
-  it('preserves API categories, sends optional numeric missing values as null and VAT as no', () => {
+  it('sends no region, seller or VAT, and passes the chosen model', () => {
     expect(validateForm(filled, metadata.limits)).toEqual({});
-    expect(toInput(filled, false)).toMatchObject({ make: 'Volkswagen', fuel: 'petrol-cng', seller_type: 'CrosslistedSeller', engine_cc: null, power_hp: null, mileage_km: 180000, vat: 'no', allow_unknown_categories: false });
+    const input = toInput(filled, false, 'Alt model');
+    expect(input).toMatchObject({ make: 'Volkswagen', fuel: 'petrol-cng', engine_cc: 1398, power_hp: 110, mileage_km: 180000, model_name: 'Alt model', allow_unknown_categories: false });
+    for (const field of ['region', 'seller_type', 'vat']) expect(input).not.toHaveProperty(field);
   });
-  it('enforces the model reference year, mileage boundaries and optional nonzero engine', () => {
+  it('requires power and engine size, except engine size for electric cars', () => {
+    const errors = validateForm({ ...filled, engine_cc: '', power_hp: '' }, metadata.limits);
+    expect(Object.keys(errors).sort()).toEqual(['engine_cc', 'power_hp']);
+    expect(validateForm({ ...filled, fuel: 'electric', engine_cc: '' }, metadata.limits)).toEqual({});
+    expect(validateForm({ ...filled, fuel: 'electric', engine_cc: '', power_hp: '' }, metadata.limits)).toHaveProperty('power_hp');
+  });
+  it('enforces the model reference year, mileage boundaries and nonzero engine', () => {
     expect(Object.keys(validateForm({ ...filled, year: '2027', mileage_km: '1000001', engine_cc: '0', power_hp: '19' }, metadata.limits))).toHaveLength(4);
     expect(validateForm({ ...filled, mileage_km: '0' }, metadata.limits)).toEqual({});
     expect(validateForm({ ...filled, make: 'a'.repeat(101) }, metadata.limits)).toHaveProperty('make');

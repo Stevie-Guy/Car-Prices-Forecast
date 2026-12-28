@@ -18,7 +18,7 @@ from src.web_data import MarketData
 LISTING_FIELDS = {
     "source", "listing_id", "title", "make", "model_family", "year", "mileage_km",
     "fuel", "region", "seller_type", "engine_cc", "power_hp", "vat", "price_eur",
-    "scraped_at",
+    "scraped_at", "url",
 }
 PRIVATE_VALUE = "DO_NOT_EXPOSE_PRIVATE_DATA"
 DAY_ONE = "2026-10-20"
@@ -109,7 +109,8 @@ class HealthAndMetadataTests(DatabaseCase):
             "seller_type": [], "vat": [], "models_by_make": {},
         })
         result = self.market.explore(page=999)
-        self.assertEqual(set(result), {"items", "total", "page", "page_size", "series", "policy"})
+        self.assertEqual(set(result), {"items", "total", "page", "page_size", "series", "trend", "policy"})
+        self.assertIsNone(result["trend"])
         self.assertEqual((result["items"], result["series"], result["total"], result["page"]), ([], [], 0, 1))
         self.assertIsNone(self.market.listing_history("autovit", "missing"))
 
@@ -232,7 +233,9 @@ class ObservationsTests(DatabaseCase):
         # This also verifies that duplicate snapshots do not increase daily listing_count.
         history = self.market.listing_history("autovit", "shared")
         self.assertEqual(set(history), {"listing", "history", "policy"})
-        self.assertEqual(history["listing"], result["items"][0])
+        self.assertEqual({**history["listing"], "history": [
+            {key: point[key] for key in ("date", "price_eur")} for point in history["history"]
+        ]}, result["items"][0])
         self.assertEqual(history["history"], [
             {"date": DAY_ONE, "scraped_at": DAY_ONE + "T10:00:00Z", "price_eur": 11_000},
             {"date": DAY_TWO, "scraped_at": DAY_TWO + "T09:30:00Z", "price_eur": 12_000},
@@ -352,6 +355,21 @@ class ObservationsTests(DatabaseCase):
             self.assertIn(word, notes)
 
 
+class ModelSearchTests(unittest.TestCase):
+    def test_prefix_of_the_name_or_of_any_word_ignoring_case_diacritics_and_spacing(self):
+        from src.web_data import _model_matches
+        cases = [
+            ("Mercedes-Benz", "GLC", "gl", True), ("Mercedes-Benz", "GLS Maybach", "GL", True),
+            ("Mercedes-Benz", "CLA", "gl", False), ("BMW", "Seria 3", "3", True),
+            ("BMW", "Seria 3", "seria3", True), ("BMW", "Seria 3", "bmw seria", True),
+            ("Volkswagen", "e-Golf", "golf", True), ("Volkswagen", "Golf", "olf", False),
+            ("Dacia", "Logan", "LÓG", True),
+        ]
+        for make, model, query, expected in cases:
+            with self.subTest(model=model, query=query):
+                self.assertEqual(_model_matches(make, model, query), expected)
+
+
 class SelectionAndSafetyTests(DatabaseCase):
     def test_filters_are_combined_and_apply_to_counts_table_and_full_series(self):
         self.populate()
@@ -379,6 +397,20 @@ class SelectionAndSafetyTests(DatabaseCase):
         self.assertEqual(paged["series"], self.market.explore(make="BMW")["series"])
         self.assertEqual(self.market.explore(make="", source=" ")["total"], 3)
 
+    def test_context_mix_keeps_the_most_frequent_combinations_and_normalizes(self):
+        for i in range(6):
+            self.listing(f"c{i}", region="Cluj", seller_type="PrivateSeller", vat=None)
+        for i in range(3):
+            self.listing(f"b{i}", region="Bucuresti", seller_type="ProfessionalSeller", vat=1)
+        self.listing("r", region="Iasi", seller_type="PrivateSeller", vat=0)
+        self.listing("x", region="Iasi", seller_type=None)  # unusable: no seller type
+        mix = self.market.context_mix(coverage=0.85)
+        self.assertEqual([(m["region"], m["seller_type"], m["vat"]) for m in mix],
+                         [("Cluj", "PrivateSeller", "no"), ("Bucuresti", "ProfessionalSeller", "yes")])
+        self.assertAlmostEqual(sum(m["weight"] for m in mix), 1.0)
+        self.assertAlmostEqual(mix[0]["weight"], 6 / 9)
+        self.assertEqual(len(self.market.context_mix(coverage=1.0)), 3)
+
     def test_supported_sorts_and_deterministic_ties(self):
         self.populate()
         expected = {
@@ -396,6 +428,24 @@ class SelectionAndSafetyTests(DatabaseCase):
         self.one("z-tie", 15_000)
         tied = [r["listing_id"] for r in self.market.explore(sort="price_desc")["items"] if r["price_eur"] == 15_000]
         self.assertEqual(tied, ["a-tie", "third", "z-tie"])
+
+    def test_similar_listings_are_ranked_by_distance_with_the_same_fuel_first(self):
+        def add(listing_id, at=DAY_THREE, **attributes):
+            self.listing(listing_id, **attributes)
+            self.snapshot(listing_id, 10_000, at=at + "T08:00:00Z")
+        add("far", mileage_km=200_000)
+        add("near", mileage_km=60_000)
+        add("gone", at=DAY_ONE)
+        add("unknown", mileage_km=None, power_hp=None)
+        add("petrol", fuel="petrol")
+        add("old", year=2016)
+        add("other", model_family="Seria 5")
+        car = dict(make="BMW", model_family="Seria 3", fuel="diesel", year=2020, mileage_km=50_000, power_hp=190, engine_cc=1995)
+        items = self.market.similar(**car)["items"]
+        self.assertEqual([item["listing_id"] for item in items], ["near", "gone", "unknown", "far", "petrol"])
+        self.assertEqual(set(items[0]), LISTING_FIELDS | {"history"})
+        self.assertEqual(len(self.market.similar(**car, limit=2)["items"]), 2)
+        self.assertEqual(self.market.similar(**{**car, "make": "Nimic"}), {"items": []})
 
     def test_pagination_clamps_and_preserves_full_selection_series(self):
         self.populate()
@@ -463,7 +513,7 @@ class SelectionAndSafetyTests(DatabaseCase):
         self.populate()
         result = self.market.explore()
         for row in result["items"]:
-            self.assertEqual(set(row), LISTING_FIELDS)
+            self.assertEqual(set(row), LISTING_FIELDS | {"history"})
         for source in ("autovit", "autoro"):
             detail = self.market.listing_history(source, "shared")
             self.assertEqual(set(detail["listing"]), LISTING_FIELDS)

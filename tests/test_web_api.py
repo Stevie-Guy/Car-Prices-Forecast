@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sklearn.dummy import DummyRegressor
 from sklearn.exceptions import InconsistentVersionWarning
 
-from src.inference import FEATURES, build_features, predict_car, price_interval
+from src.inference import FEATURES, build_features, predict_car, predict_car_mix, price_interval
 from src.normalize_data import LISTINGS_SQL, SNAPSHOTS_SQL
 from src.web_api import create_app
 from src.web_model import PriceModel
@@ -58,6 +58,30 @@ class InferenceTests(unittest.TestCase):
             estimator.predict.return_value = [bad]
             with self.assertRaises(ValueError):
                 predict_car(estimator, build_features(CAR, 2024))
+
+    def test_empty_context_is_a_weighted_geometric_mean_over_the_mix(self):
+        seen = []
+
+        class ByRegion:
+            def predict(self, frame):
+                seen.append(frame.copy())
+                return np.array([{"Cluj": 10000.0, "Iasi": 40000.0}.get(r, 1.0) for r in frame["region"]])
+
+        car = build_features({**CAR, "region": None, "seller_type": None, "vat": None}, 2024)
+        mix = [{"region": "Cluj", "seller_type": "PrivateSeller", "vat": "no", "weight": 0.5},
+               {"region": "Iasi", "seller_type": "ProfessionalSeller", "vat": "yes", "weight": 0.25},
+               {"region": "Iasi", "seller_type": "PrivateSeller", "vat": "no", "weight": 0.25}]
+        self.assertAlmostEqual(predict_car_mix(ByRegion(), car, mix), 20000.0)
+        self.assertEqual(len(seen[-1]), 3)
+        self.assertEqual(list(seen[-1].columns), FEATURES)
+        # A given field is kept; only the empty ones are collapsed from the mix.
+        self.assertAlmostEqual(predict_car_mix(ByRegion(), {**car, "region": "Iasi"}, mix), 40000.0)
+        self.assertEqual(set(seen[-1]["region"]), {"Iasi"})
+        self.assertEqual(len(seen[-1]), 2)
+        # Nothing empty, or no mix: identical to the plain prediction.
+        full = build_features(CAR, 2024)
+        self.assertEqual(predict_car_mix(ByRegion(), full, mix), predict_car(ByRegion(), full))
+        self.assertEqual(predict_car_mix(ByRegion(), car, []), predict_car(ByRegion(), car))
 
     def test_margin_preserves_legacy_rule_and_flags_inverted_edge(self):
         margin = price_interval(1000, 800)
@@ -125,8 +149,8 @@ class ApiTests(unittest.TestCase):
                     self.assertEqual(response.status_code, 422, response.text)
                     self.assertIn(field, response.json()["error"]["fields"])
             payload = dict(CAR)
-            del payload["region"]
-            self.assertIn("region", client.post("/api/predict", json=payload).json()["error"]["fields"])
+            del payload["mileage_km"]
+            self.assertIn("mileage_km", client.post("/api/predict", json=payload).json()["error"]["fields"])
             self.assertEqual(client.post("/api/predict", json={**CAR, "days_on_market": 100}).status_code, 422)
 
     def test_optional_engine_and_power_do_not_become_zero(self):
@@ -135,6 +159,149 @@ class ApiTests(unittest.TestCase):
             body = client.post("/api/predict", json=payload).json()
             self.assertIsNone(body["input"]["engine_cc"])
             self.assertIsNone(body["input"]["power_hp"])
+
+    def test_region_seller_and_vat_are_optional_and_averaged_over_the_market(self):
+        payload = {k: v for k, v in CAR.items() if k not in ("region", "seller_type", "vat")}
+        with self.client() as client, patch("src.web_api.predict_car_mix", return_value=15000.0) as predicted:
+            response = client.post("/api/predict", json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        features, mix = predicted.call_args.args[1], predicted.call_args.args[2]
+        for field in ("region", "seller_type", "vat"):
+            self.assertIsNone(response.json()["input"][field])
+            self.assertTrue(math.isnan(features[field]), field)
+        # The fixture DB has one listing: Cluj, private seller, no VAT mark.
+        self.assertEqual(mix, [{"region": "Cluj", "seller_type": "PrivateSeller", "vat": "no", "weight": 1.0}])
+        self.assertEqual(response.json()["warnings"], [])
+
+    def test_without_database_empty_context_uses_most_frequent_training_values(self):
+        payload = {k: v for k, v in CAR.items() if k not in ("region", "seller_type", "vat")}
+        with self.client(db_path=self.root / "absent.db") as client, \
+                patch("src.web_api.predict_car_mix", return_value=15000.0) as predicted:
+            self.assertEqual(client.post("/api/predict", json=payload).status_code, 200)
+        self.assertEqual(predicted.call_args.args[2],
+                         [{"region": "Cluj", "seller_type": "PrivateSeller", "vat": "no", "weight": 1.0}])
+
+    def all_models(self, names=("TEST FIXTURE", "ALT MODEL")):
+        bundle = fixture_bundle()
+        path = self.root / "price_models.joblib"
+        alternative = DummyRegressor(strategy="constant", constant=9000.0).fit(
+            pd.DataFrame([build_features(CAR, 2024)], columns=FEATURES), [9000.0])
+        pipelines = {"TEST FIXTURE": bundle["pipeline"], "ALT MODEL": alternative}
+        joblib.dump({
+            "best_model": "TEST FIXTURE", "current_year": 2024, "data_period": "TEST ONLY",
+            "known_categories": bundle["known_categories"],
+            "models": {name: {"pipeline": pipelines[name], "metrics": {"MAE_EUR": 1500.0}} for name in names},
+        }, path)
+        return path
+
+    def test_any_saved_model_can_be_chosen_and_the_best_stays_default(self):
+        self.model_path = self.root / "best_price_model.joblib"
+        joblib.dump(fixture_bundle(), self.model_path)
+        self.all_models()
+        with self.client() as client:
+            models = client.get("/api/metadata").json()["model"]["models"]
+            self.assertEqual({m["name"]: m["default"] for m in models}, {"TEST FIXTURE": True, "ALT MODEL": False})
+            default = client.post("/api/predict", json=CAR).json()
+            chosen = client.post("/api/predict", json={**CAR, "model_name": "ALT MODEL"}).json()
+            unknown = client.post("/api/predict", json={**CAR, "model_name": "NU EXISTA"})
+        self.assertEqual((default["model"]["model_name"], default["price_eur"]), ("TEST FIXTURE", 15000.0))
+        self.assertEqual((chosen["model"]["model_name"], chosen["price_eur"]), ("ALT MODEL", 9000.0))
+        self.assertEqual(chosen["model"]["metrics"]["MAE_EUR"], 1500.0)
+        self.assertEqual(unknown.status_code, 422)
+        self.assertIn("model_name", unknown.json()["error"]["fields"])
+
+    def test_broken_all_models_file_keeps_only_the_default_model(self):
+        self.model_path = self.root / "best_price_model.joblib"
+        joblib.dump(fixture_bundle(), self.model_path)
+        (self.root / "price_models.joblib").write_bytes(b"not a joblib file")
+        with self.client() as client:
+            models = client.get("/api/metadata").json()["model"]["models"]
+            self.assertEqual([m["name"] for m in models], ["TEST FIXTURE"])
+            self.assertEqual(client.post("/api/predict", json=CAR).status_code, 200)
+
+    def test_featured_models_have_a_daily_series(self):
+        with patch("src.web_data.FEATURED_MIN_LISTINGS", 1), self.client() as client:
+            items = client.get("/api/featured?count=4").json()["items"]
+            self.assertEqual(client.get("/api/featured?count=9").status_code, 422)
+        self.assertEqual(len(items), 1)
+        self.assertEqual((items[0]["make"], items[0]["model_family"], items[0]["total"]), ("BMW", "Seria 3", 1))
+        self.assertEqual(items[0]["series"][0]["median_price_eur"], 15000.0)
+
+    def add_model(self, model, days, count):
+        """``days`` maps a day to (price factor, first car, last car): years 2010-2019, newer = dearer."""
+        with sqlite3.connect(self.db) as conn:
+            for number in range(count):
+                conn.execute("""INSERT INTO listings
+                    (source,listing_id,title,make,model_family,year,mileage_km,fuel,region,seller_type,first_seen,last_seen)
+                    VALUES ('autovit',?,'x','Dacia',?,?,?,'diesel','Cluj','PrivateSeller','2026-11-01','2026-12-12')""",
+                    (f"{model}-{number}", model, 2010 + number * 10 // count, 150000 + 7919 * number % 50000))
+                for day, (factor, start, stop) in days.items():
+                    if start <= number < stop:
+                        noise = 1 + (number * 37 % 11 - 5) / 200
+                        price = 5000 * 1.15 ** (number * 10 // count) * factor * noise
+                        conn.execute("""INSERT INTO snapshots(source,listing_id,scraped_at,price,currency)
+                            VALUES ('autovit',?,?,?,'EUR')""", (f"{model}-{number}", day + "T10:00:00Z", price))
+
+    def test_trends_measure_the_same_kind_of_car(self):
+        first, last = "2026-11-05", "2026-12-12"
+        self.add_model("Duster", {first: (1, 0, 80), last: (0.9, 0, 80)}, 80)
+        self.add_model("Logan", {first: (1, 0, 80), last: (1.05, 0, 80)}, 80)
+        # Prices do not move, but the older cars leave and newer ones arrive.
+        self.add_model("Mixer", {first: (1, 0, 70), last: (1, 30, 100)}, 100)
+        self.add_model("Spring", {first: (1, 0, 3), last: (0.5, 0, 3)}, 3)
+        # A partial collection must not become the reference price.
+        self.add_model("Jogger", {"2026-10-20": (3, 0, 20), first: (1, 0, 20), last: (1, 0, 20)}, 20)
+        with self.client() as client:
+            get = lambda query="": client.get("/api/trends" + query).json()
+            names = lambda body: [item["model_family"] for item in body["items"]]
+            self.assertEqual(names(get()), ["Duster", "Logan", "Mixer"])
+            self.assertEqual(names(get("?make=Dacia")), ["Duster", "Jogger", "Logan", "Mixer", "Spring"])
+            self.assertEqual(names(get("?order=variation"))[0], "Duster")
+            self.assertEqual(names(get("?order=down"))[0], "Duster")
+            self.assertEqual(names(get("?order=up"))[0], "Logan")
+            self.assertEqual((len(get("?limit=1")["items"]), get("?limit=1")["total"]), (1, 3))
+            # A search lists every matching model, even those with few listings.
+            self.assertEqual(names(get("?q=sp")), ["Spring"])
+            self.assertEqual(names(get("?q=dacia%20d")), ["Duster"])
+            self.assertEqual(names(get("?q=%20")), ["Duster", "Logan", "Mixer"])
+            self.assertEqual(names(get("?make=Dacia&q=xyz")), [])
+            dacia = {item["model_family"]: item for item in get("?make=Dacia")["items"]}
+            self.assertEqual(len(dacia), 5)
+            self.assertAlmostEqual(dacia["Duster"]["change_pct"], -10, delta=0.5)
+            self.assertAlmostEqual(dacia["Logan"]["change_pct"], 5, delta=0.5)
+            self.assertEqual(dacia["Duster"]["same_cars"], {"count": 80, "cheaper": 80, "dearer": 0})
+            self.assertEqual([change["date"] for change in dacia["Duster"]["changes"]], [first])
+            mixer = dacia["Mixer"]
+            medians = [point["median_price_eur"] for point in mixer["series"]]
+            self.assertGreater(medians[1] / medians[0], 1.3)
+            self.assertLess(abs(mixer["change_pct"]), 2)
+            self.assertFalse(mixer["clear"])
+            self.assertIsNone(dacia["Spring"]["change_pct"])
+            self.assertEqual([point["date"] for point in dacia["Jogger"]["series"]], [first, last])
+            self.assertFalse(dacia["Jogger"]["reliable"])
+            self.assertEqual(client.get("/api/trends?order=nope").status_code, 422)
+            explored = client.get("/api/explore?make=Dacia&model_family=Duster").json()["trend"]
+            self.assertAlmostEqual(explored["change_pct"], dacia["Duster"]["change_pct"])
+            self.assertIsNone(client.get("/api/explore?make=Dacia").json()["trend"])
+
+    def test_change_can_be_measured_from_any_earlier_day(self):
+        days = {"2026-11-05": (1, 0, 80), "2026-11-18": (0.8, 0, 80), "2026-12-12": (0.9, 0, 80)}
+        self.add_model("Duster", days, 80)
+        with self.client() as client:
+            trend = client.get("/api/explore?make=Dacia&model_family=Duster").json()["trend"]
+        self.assertEqual([change["date"] for change in trend["changes"]], ["2026-11-05", "2026-11-18"])
+        self.assertAlmostEqual(trend["changes"][0]["change_pct"], -10, delta=0.5)
+        self.assertAlmostEqual(trend["changes"][1]["change_pct"], 12.5, delta=0.5)
+        self.assertTrue(all(change["clear"] for change in trend["changes"]))
+        self.assertEqual(trend["change_pct"], trend["changes"][0]["change_pct"])
+
+    def test_similar_listings_endpoint(self):
+        self.add_model("Duster", {"2026-12-12": (1, 0, 10)}, 10)
+        with self.client() as client:
+            car = "?make=Dacia&model_family=Duster&fuel=petrol&year=2020&mileage_km=50000"
+            self.assertEqual(client.get("/api/similar" + car).status_code, 200)
+            self.assertLessEqual(len(client.get("/api/similar" + car + "&limit=2").json()["items"]), 2)
+            self.assertEqual(client.get("/api/similar?make=Dacia").status_code, 422)
 
     def test_missing_model_keeps_real_db_exploration_available(self):
         with self.client(model_path=self.root / "missing.joblib") as client:
@@ -231,7 +398,7 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(service.status, "incompatible")
 
     def test_pipeline_failure_has_safe_error(self):
-        with self.client() as client, patch("src.web_api.predict_car", side_effect=ValueError("secret/path")):
+        with self.client() as client, patch("src.web_api.predict_car_mix", side_effect=ValueError("secret/path")):
             response = client.post("/api/predict", json=CAR)
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json()["error"]["code"], "inference_failed")

@@ -26,7 +26,7 @@ export function ListingDialog({ listing, onClose }: { listing: Listing; onClose:
   const car = detail?.listing ?? listing;
   return <dialog ref={dialog} className="listing-dialog" aria-labelledby="listing-title" onCancel={event => { event.preventDefault(); onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="dialog-content"><div className="dialog-heading"><div><p className="eyebrow">DETALII ȘI ISTORIC</p><h2 id="listing-title">{car.title || [car.make, car.model_family].filter(Boolean).join(' ') || 'Anunț auto'}</h2><p>{label(car.source)} <span aria-hidden="true">·</span> ID {car.listing_id}</p></div><button className="icon-button" onClick={onClose} aria-label="Închide detaliile"><Icon name="close" /></button></div>
-      <div className="dialog-price"><div><span>Ultimul preț cerut valid</span><strong>{euro(car.price_eur)}</strong></div><p>Observat la {date(car.scraped_at)}<br />Nu indică disponibilitatea actuală a anunțului.</p></div>
+      <div className="dialog-price"><div><span>Ultimul preț cerut</span><strong>{euro(car.price_eur)}</strong></div><div className="dialog-link"><p>Observat la {date(car.scraped_at)}</p>{car.url && <a className="button button-primary" href={car.url} target="_blank" rel="noopener noreferrer">Vezi anunțul pe {label(car.source)}<Icon name="external" size={16} /></a>}</div></div>
       <dl className="listing-specs">{[
         ['An fabricație', car.year != null ? String(car.year) : 'Nespecificat'],
         ['Kilometraj', car.mileage_km != null ? `${number(car.mileage_km)} km` : 'Nespecificat'],
@@ -34,10 +34,10 @@ export function ListingDialog({ listing, onClose }: { listing: Listing; onClose:
         ['Cilindree', car.engine_cc != null ? `${number(car.engine_cc)} cm³` : 'Nespecificată'],
         ['Putere', car.power_hp != null ? `${number(car.power_hp)} CP` : 'Nespecificată'], ['TVA deductibil', label(car.vat)],
       ].map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
-      <div className="section-heading"><div><h3>Prețul acestui anunț</h3><p>Cel mult o observație validă pe zi, cea mai recentă.</p></div></div>
+      <div className="section-heading"><div><h3>Evoluția prețului</h3></div></div>
       {!detail && !failure && <div className="loading-state" role="status"><span className="spinner" />Se încarcă istoricul…</div>}
       {failure && <div role="alert" className="inline-error"><p>{failure}</p><button className="button button-secondary button-small" onClick={() => setAttempt(value => value + 1)}><Icon name="refresh" size={16} />Reîncearcă</button></div>}
-      {detail && <><PriceChart history points={detail.history.map(point => ({ date: point.date, median_price_eur: point.price_eur, listing_count: 1 }))} /><p className="policy-note">{detail.policy.population} Conversie fixă: {detail.policy.ron_per_eur.toLocaleString('ro-RO')} RON/EUR. Prețuri valide: {euro(detail.policy.min_price_eur)} – {euro(detail.policy.max_price_eur)}.</p></>}
+      {detail && <><PriceChart history points={detail.history.map(point => ({ date: point.date, median_price_eur: point.price_eur, listing_count: 1 }))} /><p className="policy-note">Prețurile în lei sunt convertite la {detail.policy.ron_per_eur.toLocaleString('ro-RO')} RON/EUR.</p></>}
     </div>
   </dialog>;
 }

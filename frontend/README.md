@@ -28,7 +28,7 @@ npm run build
 - `POST /api/predict`: numere întregi, opționale `null`, TVA `yes`/`no`, categoriile originale din metadata. Limitele anului provin din model, nu din ceasul browserului. Fiecare modificare invalidează rezultatul și anulează cererea precedentă; un contor de generație respinge inclusiv răspunsuri care ignoră anularea.
 - `unknown_categories` păstrează valorile, afișează sugestiile și cere bifarea explicită a confirmării înainte de retrimiterea `allow_unknown_categories: true`. Sugestiile se aplică numai printr-o acțiune a utilizatorului.
 - Intervalul este prezentat numai când `interval.available` este adevărat și capetele sunt finite și ordonate. Marja euristică nu este un interval de încredere calibrat.
-- Explorarea are filtre aplicate explicit, sortare și paginare pe server. Fiecare grafic afișează doar punctele reale, fără linii sau interpolare pe zile lipsă, cu detalii la hover/focus și un tabel accesibil. Zero sau o singură observație au stări dedicate.
+- Explorarea are filtre aplicate explicit, sortare și paginare pe server. Fiecare grafic afișează punctele reale unite cu o linie, fără valori estimate pentru zilele lipsă, cu detalii la hover/focus și un tabel accesibil. Zero sau o singură observație au stări dedicate.
 - Detaliile folosesc întotdeauna perechea `(source, listing_id)` și un dialog nativ cu focus/restaurarea focusului, Escape și închidere la click în exterior.
 - Raportul comparativ este o evaluare salvată, nu o listă de modele disponibile. Populația raportului este separată de totalul DB.
 

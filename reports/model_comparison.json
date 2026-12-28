@@ -6,16 +6,16 @@
   "cv_results": {
     "Regresie Liniara": {
       "MAE_EUR": {
-        "mean": 2805.6333,
-        "std": 30.7307
+        "mean": 2805.7433,
+        "std": 30.6596
       },
       "RMSE_EUR": {
-        "mean": 5879.7733,
-        "std": 168.3214
+        "mean": 5880.3,
+        "std": 168.5619
       },
       "R2": {
-        "mean": 0.9009,
-        "std": 0.006
+        "mean": 0.9008,
+        "std": 0.0061
       },
       "MAPE_pct": {
         "mean": 19.8167,
@@ -24,59 +24,59 @@
     },
     "Retea Neuronala": {
       "MAE_EUR": {
-        "mean": 2528.6333,
-        "std": 91.7106
+        "mean": 2542.2,
+        "std": 82.5926
       },
       "RMSE_EUR": {
-        "mean": 4983.6,
-        "std": 221.2233
+        "mean": 5076.9167,
+        "std": 263.3086
       },
       "R2": {
-        "mean": 0.9287,
-        "std": 0.006
+        "mean": 0.9259,
+        "std": 0.0084
       },
       "MAPE_pct": {
-        "mean": 18.3633,
-        "std": 0.3997
+        "mean": 18.27,
+        "std": 0.393
       }
     },
     "Gradient Boosting": {
       "MAE_EUR": {
-        "mean": 2235.37,
-        "std": 19.3527
+        "mean": 2237.6133,
+        "std": 19.1657
       },
       "RMSE_EUR": {
-        "mean": 4566.2233,
-        "std": 169.7505
+        "mean": 4566.92,
+        "std": 191.0595
       },
       "R2": {
-        "mean": 0.9402,
-        "std": 0.0045
+        "mean": 0.9401,
+        "std": 0.0053
       },
       "MAPE_pct": {
-        "mean": 16.6667,
-        "std": 0.2317
+        "mean": 16.6733,
+        "std": 0.2748
       }
     }
   },
   "test_results": {
     "Regresie Liniara": {
-      "MAE_EUR": 2735.51,
-      "RMSE_EUR": 5616.11,
+      "MAE_EUR": 2735.52,
+      "RMSE_EUR": 5616.15,
       "R2": 0.9103,
       "MAPE_pct": 19.11
     },
     "Retea Neuronala": {
-      "MAE_EUR": 2297.15,
-      "RMSE_EUR": 4557.14,
-      "R2": 0.9409,
-      "MAPE_pct": 16.34
+      "MAE_EUR": 2329.32,
+      "RMSE_EUR": 4628.24,
+      "R2": 0.9391,
+      "MAPE_pct": 16.5
     },
     "Gradient Boosting": {
-      "MAE_EUR": 2163.02,
-      "RMSE_EUR": 4435.83,
-      "R2": 0.944,
-      "MAPE_pct": 15.74
+      "MAE_EUR": 2167.39,
+      "RMSE_EUR": 4455.2,
+      "R2": 0.9435,
+      "MAPE_pct": 15.79
     }
   },
   "best_model": "Gradient Boosting"

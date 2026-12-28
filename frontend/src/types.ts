@@ -15,7 +15,9 @@ export interface ModelStatus {
   current_year: number | null;
   data_period: string | null;
   metrics: Record<string, number> | null;
+  models?: ModelOption[];
 }
+export interface ModelOption { name: string; metrics: Record<string, number>; default: boolean }
 export interface Limits {
   year: { min: number; max: number };
   mileage_km: { min: number; max: number };
@@ -56,11 +58,12 @@ export interface PredictInput {
   year: number;
   mileage_km: number;
   fuel: string;
-  region: string;
-  seller_type: string;
-  vat: 'yes' | 'no';
+  region?: string | null;
+  seller_type?: string | null;
+  vat?: 'yes' | 'no' | null;
   engine_cc: number | null;
   power_hp: number | null;
+  model_name?: string | null;
   allow_unknown_categories: boolean;
 }
 export interface Prediction {
@@ -90,6 +93,8 @@ export interface Listing {
   vat: string | null;
   price_eur: number;
   scraped_at: string;
+  url?: string | null;
+  history?: { date: string; price_eur: number }[];
 }
 export interface Policy {
   min_price_eur: number;
@@ -106,8 +111,32 @@ export interface Exploration {
   page: number;
   page_size: number;
   series: DailyPoint[];
+  trend?: ModelTrend | null;
   policy: Policy;
 }
+export interface ModelTrend {
+  make: string;
+  model_family: string;
+  total: number;
+  series: DailyPoint[];
+  /** Prețul aceluiași fel de mașină în timp; null când sunt prea puține anunțuri. */
+  adjusted_series: DailyPoint[] | null;
+  /** Schimbarea până în ultima zi, măsurată din fiecare zi anterioară. */
+  changes?: { date: string; change_pct: number; margin_pct: number; clear: boolean }[];
+  change_eur: number | null;
+  change_pct: number | null;
+  margin_pct: number | null;
+  variation_pct: number | null;
+  clear: boolean;
+  same_cars: { count: number; cheaper: number; dearer: number } | null;
+  typical_low_eur: number;
+  typical_high_eur: number;
+  median_year: number;
+  median_mileage_km: number | null;
+  reliable: boolean;
+}
+export type TrendOrder = 'name' | 'variation' | 'down' | 'up';
+export interface TrendRanking { items: ModelTrend[]; total: number; min_listings: number; market_change_pct: number | null }
 export interface ListingDetail {
   listing: Listing;
   history: { date: string; scraped_at: string; price_eur: number }[];

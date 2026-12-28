@@ -1,11 +1,12 @@
 import type { CSSProperties } from 'react';
-type IconName = 'arrow' | 'chevron' | 'search' | 'car' | 'chart' | 'info' | 'refresh' | 'check' | 'close' | 'calendar' | 'sliders' | 'external';
+type IconName = 'arrow' | 'chevron' | 'search' | 'car' | 'chart' | 'info' | 'refresh' | 'check' | 'close' | 'calendar' | 'sliders' | 'external' | 'trend';
 const paths: Record<IconName, React.ReactNode> = {
   arrow: <><path d="M5 12h14m-5-5 5 5-5 5" /></>,
   chevron: <path d="m8 10 4 4 4-4" />,
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
   car: <><path d="m4 10 2-5h12l2 5M3 10h18v8H3zm3 8v2m12-2v2M7 14h.01M17 14h.01" /></>,
   chart: <><path d="M4 4v16h17M8 14l4-5 4 3 5-7" /><circle cx="8" cy="14" r=".5" /><circle cx="12" cy="9" r=".5" /></>,
+  trend: <path d="m3 17 6-6 4 4 8-9m-6 0h6v6" />,
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v6m0-10v.1" /></>,
   refresh: <><path d="M20 10a8 8 0 1 0-1 8M20 4v6h-6" /></>,
   check: <path d="m5 12 4 4L19 6" />,

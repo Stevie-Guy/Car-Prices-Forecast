@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { Explorer } from '../components/Explorer';
 import type { Exploration } from '../types';
-import { metadata } from './fixtures';
+import { metadata, trend } from './fixtures';
 const empty: Exploration = { items: [], total: 0, page: 1, page_size: 20, series: [], policy: { min_price_eur: 500, max_price_eur: 150000, ron_per_eur: 4.97, daily_rule: 'latest_valid_per_day', population: 'Test population', notes: [] } };
 const props = { metadata, onRetryMetadata: vi.fn() };
 describe('server-side exploration', () => {
@@ -40,5 +40,28 @@ describe('server-side exploration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reîncearcă' }));
     await screen.findByText('Nu am găsit anunțuri');
     expect(spy).toHaveBeenCalledTimes(2);
+  });
+  it('names the selected model and shows how each listing changed its price', async () => {
+    const car = { source: 'autovit', listing_id: '1', title: 'Opel Insignia', make: 'Opel', model_family: 'Insignia', year: 2018, mileage_km: 90000, fuel: 'diesel', region: 'Cluj', seller_type: null, engine_cc: null, power_hp: null, vat: null, price_eur: 9000, scraped_at: '2026-12-12', url: 'https://www.autovit.ro/x',
+      history: [{ date: '2026-11-05', price_eur: 10000 }, { date: '2026-12-12', price_eur: 9000 }] };
+    vi.spyOn(api, 'explore').mockResolvedValue({ ...empty, total: 1, items: [car] });
+    vi.spyOn(api, 'listing').mockResolvedValue({ listing: car, history: [], policy: empty.policy });
+    render(<Explorer {...props} initialFilters={{ make: 'Opel', model_family: 'Insignia' }} />);
+    expect(await screen.findByRole('heading', { name: 'Opel Insignia' })).toBeTruthy();
+    expect(screen.getByText('▼ 1.000 EUR (10%)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Detalii/ }));
+    expect((await screen.findByRole('link', { name: 'Vezi anunțul pe Autovit' })).getAttribute('href')).toBe('https://www.autovit.ro/x');
+  });
+  it('recalculates the change and the points from the chosen day', async () => {
+    const point = (day: string, price: number) => ({ date: day, median_price_eur: price, listing_count: 50 });
+    const series = [point('2026-11-05', 10000), point('2026-11-18', 8000), point('2026-12-12', 9000)];
+    vi.spyOn(api, 'explore').mockResolvedValue({ ...empty, total: 50, series, trend: { ...trend, series, adjusted_series: series, change_pct: -10, clear: true, changes: [
+      { date: '2026-11-05', change_pct: -10, margin_pct: 1, clear: true }, { date: '2026-11-18', change_pct: 12.5, margin_pct: 1, clear: true }] } });
+    render(<Explorer {...props} />);
+    const select = await screen.findByLabelText('față de');
+    expect(document.querySelector('.chart-change .delta')?.textContent).toBe('−10%');
+    fireEvent.change(select, { target: { value: '2026-11-18' } });
+    expect(document.querySelector('.chart-change .delta')?.textContent).toBe('+12,5%');
+    expect([...document.querySelectorAll('.chart-point')].map(node => node.getAttribute('aria-label')?.match(/: (\S+%)/)?.[1])).toEqual(['+25%', '0%', '+12,5%']);
   });
 });

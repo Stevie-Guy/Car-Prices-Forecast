@@ -9,9 +9,21 @@ import joblib
 from sklearn.exceptions import InconsistentVersionWarning
 
 
+ALL_MODELS_FILE = "price_models.joblib"
+
+
+def _load(path: Path):
+    # Pickle/joblib is executable: this path is operator-controlled, never an upload.
+    # Reject sklearn version mismatch instead of silently serving uncertain inference.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", InconsistentVersionWarning)
+        return joblib.load(path)
+
+
 class PriceModel:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, all_models_path: Path | None = None):
         self.bundle = None
+        self.models = {}
         self.status = "missing"
         self.message = (
             "Modelul de estimare nu este instalat. Este necesar un bundle de încredere "
@@ -21,11 +33,7 @@ class PriceModel:
         if not path.is_file():
             return
         try:
-            # Pickle/joblib is executable: this path is operator-controlled, never an upload.
-            # Reject sklearn version mismatch instead of silently serving uncertain inference.
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", InconsistentVersionWarning)
-                bundle = joblib.load(path)
+            bundle = _load(path)
             self._validate(bundle)
             self.bundle = bundle
             self.status = "ready"
@@ -37,6 +45,33 @@ class PriceModel:
                 "bundle-ului și folosește exact mediul Python/scikit-learn al antrenării. "
                 "Nu s-a generat nicio estimare."
             )
+            return
+        self.models = {self.bundle["model_name"]: self.bundle}
+        self._load_alternatives(all_models_path or path.with_name(ALL_MODELS_FILE))
+
+    def _load_alternatives(self, path: Path):
+        """Optional file with every trained model; the best bundle stays the default."""
+        if not path.is_file():
+            return
+        try:
+            saved = _load(path)
+            shared = {key: saved[key] for key in ("current_year", "known_categories", "data_period") if key in saved}
+            models = {}
+            for name, entry in saved["models"].items():
+                candidate = {"model_name": name, "pipeline": entry["pipeline"], "metrics": entry["metrics"], **shared}
+                self._validate(candidate)
+                models[name] = candidate
+        except Exception:
+            return  # Only the default model is offered; never a partially validated list.
+        default = self.bundle["model_name"]
+        models[default] = self.bundle
+        self.models = models
+
+    def get(self, name: str | None):
+        """Bundle for the requested model, the default one for None, or None if unknown."""
+        if name is None:
+            return self.bundle
+        return self.models.get(name)
 
     @staticmethod
     def _validate(bundle):
@@ -74,4 +109,8 @@ class PriceModel:
             "available": self.bundle is not None, "status": self.status, "message": self.message,
             "model_name": bundle.get("model_name"), "current_year": bundle.get("current_year"),
             "data_period": bundle.get("data_period"), "metrics": bundle.get("metrics"),
+            "models": [
+                {"name": name, "metrics": entry["metrics"], "default": name == bundle.get("model_name")}
+                for name, entry in self.models.items()
+            ],
         }

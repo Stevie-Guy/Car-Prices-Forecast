@@ -1,4 +1,4 @@
-# Reper Auto — interfață locală
+# Boleezi — interfață locală
 
 Aplicație în română pentru **prețul cerut estimat** și explorarea datelor colectate.
 Nu este o piață live și nu estimează prețul final negociat.
@@ -72,6 +72,22 @@ proiectului nu stochează un manifest complet al mediului; controlul avertisment
 nu poate demonstra singur compatibilitatea tuturor dependențelor. Confirmă proveniența
 și mediul înainte de încărcare. Nu reantrena și nu suprascrie rapoartele existente
 doar pentru a porni interfața; o antrenare separată necesită o decizie explicită.
+
+## Câmpuri și modele
+
+- `region`, `seller_type` și `vat` sunt opționale în API și nu mai apar în formular. Pe 8.000 de
+  anunțuri de test, lipsa tuturor celor trei crește eroarea medie cu circa 60 EUR. La
+  antrenare, aceste câmpuri nu lipsesc aproape niciodată, așa că un câmp gol nu e trimis
+  modelului ca „necunoscut”: rețeaua neuronală ar extrapola (de exemplu, 1.368 EUR pentru un
+  Golf 2019). Câmpurile goale se completează cu combinațiile județ × vânzător × TVA care
+  acoperă 95% din anunțurile din DB (`MarketData.context_mix`), iar prețul este media
+  geometrică ponderată a acestor estimări. Fără DB, se folosește valoarea cea mai frecventă
+  din `known_categories`.
+- În formular, puterea și capacitatea cilindrică sunt obligatorii (cilindreea nu, la electrice).
+  Fără putere, eroarea medie crește cu circa 2.300 EUR.
+- `train_models.py` salvează și `models/price_models.joblib`, cu toate modelele antrenate.
+  Dacă fișierul există, `model_name` alege unul dintre ele; implicit rămâne
+  `best_price_model.joblib`. Un fișier invalid este ignorat și rămâne doar modelul implicit.
 
 ## Configurație
 
@@ -148,7 +164,10 @@ Fiecare eroare de câmp are `message` și opțional `suggestions`.
 | `GET /api/health` | disponibilitate DB și model, separat |
 | `GET /api/metadata` | categorii, proveniența lor, limite, metadata bundle-ului, totaluri DB, raport salvat |
 | `POST /api/predict` | input validat → preț EUR, marjă explicită, input canonic, avertismente |
+| `GET /api/featured?count=4` | modele alese aleator dintre cele cu cel puțin 300 de anunțuri, cu aceleași date ca `/api/trends` (dashboard) |
+| `GET /api/trends?make=&q=&order=name&limit=12` | evoluția prețului pe model; `order`: `name` (alfabetic), `variation`, `down`, `up`; `q` caută modelele al căror nume sau oricare cuvânt din nume începe cu textul dat (`gl` → GLA, GLC, GLE), fără să țină cont de majuscule, diacritice, spații sau cratime |
 | `GET /api/explore` | tabel paginat și mediane zilnice pentru aceleași filtre |
+| `GET /api/similar?make=&model_family=&fuel=&year=&mileage_km=` | anunțurile aceluiași model cele mai apropiate de mașina dată (an ±3, același combustibil întâi), afișate sub estimare |
 | `GET /api/listings/{source}/{listing_id}` | detalii publice și istoric zilnic |
 
 Exemplu de payload (nu implică existența unui model):
@@ -156,9 +175,8 @@ Exemplu de payload (nu implică existența unui model):
 ```json
 {
   "make": "Volkswagen", "model_family": "Golf", "year": 2019,
-  "mileage_km": 150000, "fuel": "petrol", "region": "Iasi",
-  "seller_type": "PrivateSeller", "vat": "no",
-  "engine_cc": null, "power_hp": null, "allow_unknown_categories": false
+  "mileage_km": 150000, "fuel": "petrol", "engine_cc": 1498, "power_hp": 150,
+  "model_name": "Gradient Boosting", "allow_unknown_categories": false
 }
 ```
 
@@ -169,6 +187,30 @@ limitele populației DB (1990–2026), chiar dacă modelul are alt an de referin
 `year_max`, `page` (de la 1), `page_size` (1–100) și sortare controlată:
 `recent`, `price_asc`, `price_desc`. Filtrarea și paginarea sunt pe server.
 Nu se transferă întregul dataset în browser.
+
+`trends` și `featured` arată cât s-a schimbat prețul **aceluiași fel de mașină**
+(`src/price_index.py`): pentru fiecare model, o regresie robustă pe `log(preț)` cu anul,
+rulajul, puterea, cilindreea, combustibilul, sursa și câte un termen pe zi. Mediana brută
+sare când se schimbă mașinile scoase la vânzare (Lexus NX: +47% brut, −2,3% ajustat).
+Verificare pe jumătăți aleatoare ale anunțurilor, 258 de modele: diferența tipică între
+jumătăți este 7,3 puncte procentuale la mediană și 1,5 la indicele ajustat.
+
+- `change_pct` ± `margin_pct` (95%); `clear` spune dacă schimbarea depășește marja;
+- `changes`: aceeași schimbare, cu marja ei, măsurată din fiecare zi anterioară până în ultima;
+- `adjusted_series` pornește de la mediana de azi; `series` rămâne mediana brută;
+- `same_cars`: câte anunțuri prezente în prima și ultima zi s-au ieftinit/scumpit;
+- `explore` întoarce același obiect în `trend` când sunt alese marca și modelul, cu orice alte filtre;
+- intră doar zilele cu colectare completă (cel puțin 50% din cea mai mare zi);
+- sub 10 anunțuri într-o zi nu se calculează evoluția; clasamentul general cere minimum 30
+  în prima și în ultima zi.
+
+Calculul durează mai multe secunde, pornește odată cu serverul și rămâne în cache până
+se schimbă baza. Limite: dotările, avariile și generația exactă nu sunt cunoscute separat
+de an, iar datele sunt prețuri cerute, nu prețuri de vânzare.
+
+Fiecare anunț are `url` (doar către autovit.ro sau auto.ro, altfel `null`), iar cele din
+`explore` au și `history`, prețul pe zile. Intervalul `typical_low_eur`–`typical_high_eur`
+acoperă 80% dintre anunțuri (percentilele 10–90).
 
 Nu sunt expuse `seller_name`, `seller_id`, descrieri brute, baze întregi, pickle-uri,
 stack traces sau căi locale. Titlurile sunt text React, nu HTML injectat.
