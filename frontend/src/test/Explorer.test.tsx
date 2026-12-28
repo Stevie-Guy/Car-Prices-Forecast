@@ -1,0 +1,44 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { api } from '../api';
+import { Explorer } from '../components/Explorer';
+import type { Exploration } from '../types';
+import { metadata } from './fixtures';
+const empty: Exploration = { items: [], total: 0, page: 1, page_size: 20, series: [], policy: { min_price_eur: 500, max_price_eur: 150000, ron_per_eur: 4.97, daily_rule: 'latest_valid_per_day', population: 'Test population', notes: [] } };
+const props = { metadata, onRetryMetadata: vi.fn() };
+describe('server-side exploration', () => {
+  it('validates years using database limits rather than model training reference year', async () => {
+    const spy = vi.spyOn(api, 'explore').mockResolvedValue(empty);
+    render(<Explorer {...props} metadata={{ ...metadata, model: { ...metadata.model, current_year: 2024 }, exploration_limits: metadata.limits }} />);
+    await screen.findByText('Nu am găsit anunțuri');
+    fireEvent.change(screen.getByLabelText('An de la'), { target: { value: '1989' } });
+    fireEvent.submit(screen.getByRole('form'));
+    expect(screen.getByRole('alert').textContent).toContain('1990 și 2026'); expect(spy).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('An de la'), { target: { value: '2025' } });
+    fireEvent.submit(screen.getByRole('form'));
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    expect(spy.mock.calls[1][0].get('year_min')).toBe('2025');
+  });
+  it('ignores an old response after applying a newer selection, even when abort is ignored', async () => {
+    let resolve!: (value: Exploration) => void;
+    const spy = vi.spyOn(api, 'explore').mockImplementationOnce(() => new Promise(done => { resolve = done; })).mockResolvedValueOnce(empty);
+    render(<Explorer {...props} />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Marcă' }), { target: { value: 'Dacia' } });
+    fireEvent.submit(screen.getByRole('form'));
+    await screen.findByText('Nu am găsit anunțuri');
+    expect(spy.mock.calls[0][1].aborted).toBe(true);
+    expect(spy.mock.calls[1][0].get('make')).toBe('Dacia');
+    await act(async () => resolve({ ...empty, total: 1234567 }));
+    expect(screen.queryByText('1.234.567')).toBeNull();
+    expect(screen.getByText('Nu am găsit anunțuri')).toBeTruthy();
+  });
+  it('offers a real retry and never fills a failed request with fabricated listings', async () => {
+    const spy = vi.spyOn(api, 'explore').mockRejectedValueOnce(new Error('Conexiune întreruptă')).mockResolvedValueOnce(empty);
+    render(<Explorer {...props} />);
+    await screen.findByText('Conexiune întreruptă');
+    expect(screen.queryByRole('table')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reîncearcă' }));
+    await screen.findByText('Nu am găsit anunțuri');
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+});
