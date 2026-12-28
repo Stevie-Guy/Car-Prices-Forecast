@@ -1,24 +1,36 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, errorMessage, isAborted } from '../api';
 import { compatibleModel, modelsFor, parseInteger } from '../form';
 import { date, euro, label, number, signedPercent } from '../format';
+import { buildHash, pageFrom, useHashQuery } from '../hashQuery';
 import type { Exploration, Listing, Metadata } from '../types';
 import { BrandMark, useBrandLogos } from './BrandMark';
+import { CarPhoto } from './CarPhoto';
 import { Combobox } from './Combobox';
 import { Icon } from './Icon';
 import { ListingDialog } from './ListingDialog';
 import { ListingRow } from './ListingRow';
+import { Pagination } from './Pagination';
 import { PriceChart } from './PriceChart';
 
 interface Filters { make: string; model_family: string; fuel: string; region: string; source: string; year_min: string; year_max: string }
 const blankFilters: Filters = { make: '', model_family: '', fuel: '', region: '', source: '', year_min: '', year_max: '' };
-export function Explorer({ metadata, onRetryMetadata, initialFilters }: { metadata: Metadata | null; onRetryMetadata: () => void; initialFilters?: Partial<Filters> }) {
-  const [draft, setDraft] = useState<Filters>({ ...blankFilters, ...initialFilters });
-  const [filters, setFilters] = useState<Filters>({ ...blankFilters, ...initialFilters });
+const SORTS = ['recent', 'price_asc', 'price_desc'];
+const sortParam = (sort: string) => sort === 'recent' ? '' : sort;
+function filtersFrom(params: URLSearchParams): Filters {
+  const read = (key: keyof Filters) => (params.get(key) ?? '').trim().slice(0, 100);
+  const year = (key: 'year_min' | 'year_max') => /^\d{4}$/.test(read(key)) ? read(key) : '';
+  return { make: read('make'), model_family: read('model_family'), fuel: read('fuel'), region: read('region'), source: read('source'), year_min: year('year_min'), year_max: year('year_max') };
+}
+export function Explorer({ metadata, onRetryMetadata }: { metadata: Metadata | null; onRetryMetadata: () => void }) {
+  // Filtrele aplicate, sortarea și pagina sunt în adresă; `draft` este formularul încă neaplicat.
+  const [params, go] = useHashQuery('exploreaza');
+  const filters = useMemo(() => filtersFrom(params), [params]);
+  const page = pageFrom(params);
+  const sort = SORTS.includes(params.get('sort') ?? '') ? params.get('sort')! : 'recent';
+  const [draft, setDraft] = useState<Filters>(filters);
   const [filterError, setFilterError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState('recent');
   const [data, setData] = useState<Exploration | null>(null);
   const [pending, setPending] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
@@ -27,21 +39,22 @@ export function Explorer({ metadata, onRetryMetadata, initialFilters }: { metada
   const [rawMedian, setRawMedian] = useState(false);
   const [since, setSince] = useState('');
   const generation = useRef(0);
-  const requestController = useRef<AbortController | null>(null);
+  const focusList = useRef(false);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const logos = useBrandLogos();
+  const filterKey = JSON.stringify(filters);
+  useEffect(() => { setDraft(filters); setFilterError(null); }, [filterKey]);
+  // După schimbarea paginii, lista nouă începe de la primul ei anunț.
+  useEffect(() => { if (data && focusList.current) { focusList.current = false; listHeading.current?.focus(); } }, [data]);
   useEffect(() => {
-    const controller = new AbortController(); requestController.current = controller;
+    const controller = new AbortController();
     const version = ++generation.current;
     setPending(true); setFailure(null); setData(null);
     const query = new URLSearchParams({ page: String(page), page_size: '20', sort });
     for (const [key, value] of Object.entries(filters)) if (value.trim()) query.set(key, value.trim());
     api.explore(query, controller.signal).then(result => { if (version === generation.current) setData(result); }).catch(error => { if (!isAborted(error) && version === generation.current) setFailure(errorMessage(error)); }).finally(() => { if (version === generation.current) setPending(false); });
     return () => { generation.current++; controller.abort(); };
-  }, [filters, page, sort, attempt]);
-  function clearCurrent() {
-    generation.current++; requestController.current?.abort(); setData(null); setFailure(null); setPending(true);
-  }
+  }, [filterKey, page, sort, attempt]);
   function update(field: keyof Filters, value: string) {
     setDraft(previous => ({ ...previous, [field]: value, ...(field === 'make' && metadata ? { model_family: compatibleModel(value, previous.model_family, metadata.exploration_categories) } : {}) }));
     setFilterError(null);
@@ -57,9 +70,9 @@ export function Explorer({ metadata, onRetryMetadata, initialFilters }: { metada
     if ((min !== null && (min < yearLimits.min || min > yearLimits.max)) || (max !== null && (max < yearLimits.min || max > yearLimits.max))) {
       setFilterError(`Alege ani între ${yearLimits.min} și ${yearLimits.max}.`); return;
     }
-    clearCurrent(); setFilters({ ...draft, year_min: min === null ? '' : String(min), year_max: max === null ? '' : String(max) }); setPage(1);
+    go({ ...draft, year_min: min === null ? '' : String(min), year_max: max === null ? '' : String(max), sort: sortParam(sort) }); setAttempt(value => value + 1);
   }
-  function reset() { clearCurrent(); setDraft({ ...blankFilters }); setFilters({ ...blankFilters }); setPage(1); setFilterError(null); }
+  function reset() { setDraft({ ...blankFilters }); setFilterError(null); go({ sort: sortParam(sort) }); }
   const years = filters.year_min && filters.year_max ? `${filters.year_min}–${filters.year_max}` : filters.year_min ? `din ${filters.year_min}` : filters.year_max ? `până în ${filters.year_max}` : '';
   const otherFilters = [filters.fuel && label(filters.fuel), filters.region, filters.source && label(filters.source), years].filter(value => value.trim());
   const dirty = JSON.stringify(draft) !== JSON.stringify(filters);
@@ -69,7 +82,6 @@ export function Explorer({ metadata, onRetryMetadata, initialFilters }: { metada
   const change = changes.find(item => item.date === since) ?? changes[0] ?? trend;
   const direction = change?.clear ? change.change_pct ?? 0 : 0;
   const baseDate = changes.find(item => item.date === since)?.date ?? adjusted?.[0].date;
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
   return <>
     <div className="page-heading"><h1>Explorează prețurile</h1></div>
     {metadata && !metadata.database.available && <div role="status" className="notice notice-warm"><Icon name="info" /><div><strong>Baza de date nu este disponibilă.</strong><p>{metadata.database.message}</p></div><button className="button button-small button-white" onClick={() => { onRetryMetadata(); setAttempt(value => value + 1); }}>Reverifică</button></div>}
@@ -93,16 +105,16 @@ export function Explorer({ metadata, onRetryMetadata, initialFilters }: { metada
     {failure && <div className="panel error-state" role="alert"><Icon name="info" size={30} /><h2>Datele nu au putut fi încărcate</h2><p>{failure}</p><button className="button button-secondary" onClick={() => setAttempt(value => value + 1)}><Icon name="refresh" size={17} />Reîncearcă</button></div>}
     {data && <>
       <section className="panel chart-panel">
-        <div className="section-heading"><div><h2 className="selection-title"><BrandMark make={filters.make} logos={logos} size={38} />{[filters.make, filters.model_family].filter(value => value.trim()).join(' ') || 'Toate mărcile'}</h2>
-          <p>{[`${number(data.total)} ${data.total === 1 ? 'anunț' : 'anunțuri'}`, ...otherFilters].join(' · ')}</p></div>
+        <div className="section-heading"><div className="selection-head">{filters.make && filters.model_family && <CarPhoto make={filters.make} model={filters.model_family} />}<div><h2 className="selection-title"><BrandMark make={filters.make} logos={logos} size={38} />{[filters.make, filters.model_family].filter(value => value.trim()).join(' ') || 'Toate mărcile'}</h2>
+          <p>{[`${number(data.total)} ${data.total === 1 ? 'anunț' : 'anunțuri'}`, ...otherFilters].join(' · ')}</p>{filters.make && filters.model_family && <p className="selection-note">Imagine ilustrativă a modelului</p>}</div></div>
           {trend && <div className="segmented" role="group" aria-label="Ce arată graficul"><button aria-pressed={!rawMedian} onClick={() => setRawMedian(false)}>Mașini de același fel</button><button aria-pressed={rawMedian} onClick={() => setRawMedian(true)}>Mediana anunțurilor</button></div>}</div>
         {adjusted && trend && <p className="chart-change"><span className={`delta ${direction > 0 ? 'up' : direction < 0 ? 'down' : 'flat'}`}>{direction ? signedPercent(direction) : 'stabil'}</span>{changes.length > 1 ? <><label htmlFor="chart-since">față de</label><select id="chart-since" value={baseDate} onChange={event => setSince(event.target.value)}>{changes.map(item => <option key={item.date} value={item.date}>{date(item.date, true)}</option>)}</select></> : <>față de {date(adjusted[0].date, true)}</>}</p>}
         <PriceChart points={adjusted ?? data.series} adjusted={!!adjusted} trend={adjusted ? direction : undefined} since={baseDate} />
       </section>
-      <section className="panel listings-panel" aria-busy={pending}><div className="section-heading"><h2 tabIndex={-1} ref={listHeading}>Anunțuri</h2><div className="sort-control"><label htmlFor="sort-listings">Sortează</label><select id="sort-listings" value={sort} onChange={event => { clearCurrent(); setSort(event.target.value); setPage(1); }}><option value="recent">Cele mai recente</option><option value="price_asc">Preț crescător</option><option value="price_desc">Preț descrescător</option></select></div></div>
+      <section className="panel listings-panel" aria-busy={pending}><div className="section-heading"><h2 tabIndex={-1} ref={listHeading}>Anunțuri</h2><div className="sort-control"><label htmlFor="sort-listings">Sortează</label><select id="sort-listings" value={sort} onChange={event => go({ ...filters, sort: sortParam(event.target.value) })}><option value="recent">Cele mai recente</option><option value="price_asc">Preț crescător</option><option value="price_desc">Preț descrescător</option></select></div></div>
         {!data.items.length ? <div className="chart-empty"><Icon name="search" size={28} /><h3>Nu am găsit anunțuri</h3><p>Elimină unul sau mai multe filtre pentru o selecție mai largă.</p><button className="text-button" onClick={reset}>Resetează filtrele <Icon name="arrow" size={16} /></button></div>
           : <ul className="listing-list">{data.items.map(item => <ListingRow key={`${item.source}:${item.listing_id}`} item={item} logos={logos} onOpen={() => setSelected(item)} />)}</ul>}
-        {data.total > 0 && <div className="pagination"><p>{number((data.page - 1) * data.page_size + 1)}–{number(Math.min(data.page * data.page_size, data.total))} din {number(data.total)} {data.total === 1 ? 'anunț' : 'anunțuri'}</p><div><button className="button button-small button-secondary" disabled={data.page <= 1} onClick={() => { clearCurrent(); setPage(data.page - 1); }}>Înapoi</button><span>Pagina {data.page} din {totalPages}</span><button className="button button-small button-secondary" disabled={data.page >= totalPages} onClick={() => { clearCurrent(); setPage(data.page + 1); }}>Înainte <Icon name="arrow" size={14} /></button></div></div>}
+        <Pagination page={data.page} pageSize={data.page_size} total={data.total} noun={['anunț', 'anunțuri']} href={target => buildHash('exploreaza', { ...filters, sort: sortParam(sort), page: target })} onNavigate={() => { focusList.current = true; }} />
       </section>
       <details className="policy-details"><summary><Icon name="info" size={17} />Cum este construită această selecție <Icon name="chevron" size={16} /></summary><div><p>{data.policy.population}</p><p>Prețuri valide între {euro(data.policy.min_price_eur)} și {euro(data.policy.max_price_eur)}. Conversie fixă de {data.policy.ron_per_eur.toLocaleString('ro-RO')} RON/EUR, nu curs istoric.</p><p>Regulă zilnică: {data.policy.daily_rule}</p>{data.policy.notes.map(note => <p key={note}>{note}</p>)}</div></details>
     </>}

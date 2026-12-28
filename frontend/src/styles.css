@@ -239,8 +239,6 @@ details[open] > summary > svg:last-child { transform: rotate(180deg); }
 .table-detail-button:hover { background: #eaf0f5; }
 .pagination { padding: 18px 28px; display: flex; align-items: center; justify-content: space-between; gap: 15px; border-top: 1px solid #edf0f2; }
 .pagination > p { font-size: 10px; color: #7e8894; }
-.pagination > div { display: flex; align-items: center; gap: 12px; }
-.pagination > div > span { color: #7e8894; font-size: 10px; }
 .policy-details { margin-top: 19px; color: #7c8794; }
 .policy-details > summary { display: flex; align-items: center; gap: 8px; list-style: none; font-size: 10px; padding: 5px 2px; }
 .policy-details > div { padding: 13px 0 0 26px; font-size: 10px; }
@@ -367,8 +365,6 @@ details[open] > summary > svg:last-child { transform: rotate(180deg); }
   .listing-table .cell-secondary { font-size: 10px; }
   .listing-table td:last-child { display: flex; justify-content: end; align-items: end; }
   .pagination { flex-direction: column; align-items: flex-start; padding: 18px 20px; }
-  .pagination > div { width: 100%; justify-content: space-between; gap: 7px; }
-  .pagination > div > span { font-size: 9px; }
   .dialog-content { padding: 22px; }
   .dialog-heading h2 { font-size: 19px; }
   .dialog-price { padding: 17px; flex-direction: column; align-items: flex-start; gap: 11px; }
@@ -407,7 +403,7 @@ details[open] > summary > svg:last-child { transform: rotate(180deg); }
 .input-wrap input::placeholder { color: #74808c; }
 .field-hint, .input-unit, .optional-tag, .summary-card dt, .rail-note,
 .form-actions > p, .site-footer p, .price-chart figcaption,
-.chart-observation, .cell-secondary, .pagination > p, .pagination > div > span,
+.chart-observation, .cell-secondary, .pagination > p, .page-gap,
 .policy-details, .listing-specs dt, .data-table th { color: #687585; }
 .axis-label { fill: #687585; }
 .context-block p { font-size: 12px; }
@@ -692,3 +688,48 @@ details[open] > summary > svg:last-child { transform: rotate(180deg); }
   .cta-panel > p { display: none; }
   .cta-panel h2 { margin-bottom: 16px; }
 }
+
+/* Fotografiile modelelor: același cadru pentru toate, indiferent de proporția originală. */
+.car-photo { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: #eef1f3; color: #aeb8c2; }
+.car-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.car-photo-credit { position: absolute; right: 0; bottom: 0; max-width: 100%; padding: 3px 7px; overflow: hidden; border-top-left-radius: 6px; background: #14243cb8; color: #fff; font-size: 9px; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
+.summary-card .car-photo { margin-bottom: 16px; }
+.site-footer a { text-decoration: underline; }
+.credits-panel { padding: 26px 28px; }
+.credits-panel > p { max-width: 760px; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.credits-list { margin: 20px 0 0; padding: 0; list-style: none; font-size: 12px; }
+.credits-list li { display: grid; grid-template-columns: 1.2fr 1.5fr 1fr; gap: 16px; padding: 9px 0; border-top: 1px solid #edf0f2; overflow-wrap: anywhere; }
+.credits-list a { text-decoration: underline; }
+/* Pe dashboard fotografia e o miniatură lângă preț, ca pagina să încapă în continuare pe ecranul unui laptop.
+   Creditul nu ar fi lizibil la această mărime; el apare în pagina „Credite foto”, din subsol. */
+@media (min-width: 901px) {
+  .dashboard-layout .featured-card:not(.skeleton) { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 14px; align-content: start; align-items: center; }
+  .dashboard-layout .featured-card > * { grid-column: 1 / -1; }
+  .dashboard-layout .featured-card > .car-photo { grid-column: 1; aspect-ratio: 3 / 2; }
+  .dashboard-layout .featured-card > .featured-main { grid-column: 2; }
+  .dashboard-layout .car-photo-credit { display: none; }
+  .dashboard-layout .featured-price, .dashboard-layout .featured-meta { white-space: nowrap; }
+  .dashboard-layout .featured-info { flex-shrink: 0; max-width: 130px; }
+  .dashboard-layout .featured-main { gap: 8px; }
+}
+@media (min-width: 901px) and (max-width: 1120px) { .dashboard-layout .featured-card:not(.skeleton) { grid-template-columns: 84px minmax(0, 1fr); column-gap: 10px; } }
+
+/* Paginarea: 1 … 4 5 6 … 20 */
+.pagination nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.page-number, .page-step { display: inline-grid; place-items: center; min-width: 34px; height: 34px; padding: 0 9px; border: 1px solid transparent; border-radius: 8px; color: var(--navy); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: none; }
+a.page-number:hover, a.page-step:hover { background: #f1f3f5; }
+.page-number[aria-current] { background: var(--navy); color: #fff; }
+a.page-number[aria-current]:hover { background: var(--navy); }
+.page-step { border-color: #dfe3e7; }
+.page-step[aria-disabled] { opacity: .45; }
+.page-gap { padding: 0 4px; }
+.trends-panel .pagination { margin-top: 22px; padding: 18px 0 0; }
+.trends-panel h2:focus, .listings-panel h2:focus { outline: none; }
+@media (max-width: 480px) { .pagination nav { gap: 2px; } .page-number, .page-step { min-width: 30px; padding: 0 6px; } }
+
+/* Explorează: fotografia modelului ales, lângă titlu */
+.selection-head { display: flex; align-items: center; gap: 20px; min-width: 0; }
+.selection-head > div { min-width: 0; }
+.selection-head > .car-photo { flex: 0 0 210px; }
+.section-heading .selection-note { font-size: 10.5px; }
+@media (max-width: 720px) { .selection-head { flex-direction: column; align-items: stretch; width: 100%; gap: 14px; } .selection-head > .car-photo { flex: none; } }

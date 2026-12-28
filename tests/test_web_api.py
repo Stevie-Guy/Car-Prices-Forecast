@@ -260,6 +260,8 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(names(get("?order=down"))[0], "Duster")
             self.assertEqual(names(get("?order=up"))[0], "Logan")
             self.assertEqual((len(get("?limit=1")["items"]), get("?limit=1")["total"]), (1, 3))
+            self.assertEqual(names(get("?limit=2&page=2")), ["Mixer"])
+            self.assertEqual((get("?limit=2&page=99")["page"], names(get("?limit=2&page=99"))), (2, ["Mixer"]))
             # A search lists every matching model, even those with few listings.
             self.assertEqual(names(get("?q=sp")), ["Spring"])
             self.assertEqual(names(get("?q=dacia%20d")), ["Duster"])

@@ -583,8 +583,8 @@ class MarketData:
         with self._trends_lock:  # Concurrent first requests must not repeat the full scan.
             return self._static("trends", load)
 
-    def trends(self, *, make=None, order="name", limit=12, query=None) -> dict:
-        """Price evolution per model, alphabetically or ranked by the change.
+    def trends(self, *, make=None, order="name", limit=12, page=1, query=None) -> dict:
+        """One page of the price evolution per model, alphabetically or ranked by the change.
 
         Without ``make`` or ``query`` only models with enough listings on both compared
         days are included; with them every matching model is listed. ``query`` matches a
@@ -614,7 +614,8 @@ class MarketData:
             items.sort(key=lambda item: (item["make"].casefold(), item["model_family"].casefold()))
         else:
             items.sort(key=lambda item: (not item["reliable"], not item["clear"], key(item), -item["total"]))
-        return {"items": items[:limit], "total": len(items), "min_listings": TREND_MIN_LISTINGS,
+        page = min(max(1, page), max(1, math.ceil(len(items) / limit)))
+        return {"items": items[(page - 1) * limit:page * limit], "total": len(items), "page": page, "min_listings": TREND_MIN_LISTINGS,
                 "market_change_pct": ranking["market_change_pct"]}
 
     def featured(self, count=4, seed=None) -> list[dict]:

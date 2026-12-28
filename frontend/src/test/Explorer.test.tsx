@@ -46,8 +46,10 @@ describe('server-side exploration', () => {
       history: [{ date: '2026-11-05', price_eur: 10000 }, { date: '2026-12-12', price_eur: 9000 }] };
     vi.spyOn(api, 'explore').mockResolvedValue({ ...empty, total: 1, items: [car] });
     vi.spyOn(api, 'listing').mockResolvedValue({ listing: car, history: [], policy: empty.policy });
-    render(<Explorer {...props} initialFilters={{ make: 'Opel', model_family: 'Insignia' }} />);
+    window.location.hash = '#exploreaza?make=Opel&model_family=Insignia';
+    render(<Explorer {...props} />);
     expect(await screen.findByRole('heading', { name: 'Opel Insignia' })).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.selection-head img')?.getAttribute('src')).toBe('/cars/opel-insignia.webp'));
     expect(screen.getByText('▼ 1.000 EUR (10%)')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Detalii/ }));
     expect((await screen.findByRole('link', { name: 'Vezi anunțul pe Autovit' })).getAttribute('href')).toBe('https://www.autovit.ro/x');
@@ -63,5 +65,30 @@ describe('server-side exploration', () => {
     fireEvent.change(select, { target: { value: '2026-11-18' } });
     expect(document.querySelector('.chart-change .delta')?.textContent).toBe('+12,5%');
     expect([...document.querySelectorAll('.chart-point')].map(node => node.getAttribute('aria-label')?.match(/: (\S+%)/)?.[1])).toEqual(['+25%', '0%', '+12,5%']);
+  });
+  it('keeps filters, sorting and page in the address, with numbered page links', async () => {
+    const spy = vi.spyOn(api, 'explore').mockImplementation(async query => ({ ...empty, total: 400, page: Number(query.get('page')) }));
+    const last = () => Object.fromEntries(spy.mock.calls[spy.mock.calls.length - 1][0]);
+    window.location.hash = '#exploreaza?make=Dacia&sort=price_asc&page=5';
+    render(<Explorer {...props} />);
+    const current = await screen.findByRole('link', { name: 'Pagina 5' });
+    expect(current.getAttribute('aria-current')).toBe('page');
+    expect(last()).toMatchObject({ make: 'Dacia', sort: 'price_asc', page: '5' });
+    expect([...document.querySelectorAll('.pagination nav > *')].map(node => node.textContent)).toEqual(['Înapoi', '1', '…', '4', '5', '6', '…', '20', 'Înainte']);
+    expect(screen.getByRole('link', { name: 'Pagina 20' }).getAttribute('href')).toBe('#exploreaza?make=Dacia&sort=price_asc&page=20');
+    fireEvent.click(screen.getByRole('link', { name: 'Pagina 6' }));
+    await waitFor(() => expect(last().page).toBe('6'));
+    expect(window.location.hash).toContain('page=6');
+    await screen.findByRole('link', { name: 'Pagina 7' });
+    fireEvent.change(screen.getByLabelText('Sortează'), { target: { value: 'recent' } });
+    await waitFor(() => expect(last()).toMatchObject({ make: 'Dacia', sort: 'recent', page: '1' }));
+    expect(window.location.hash).toBe('#exploreaza?make=Dacia');
+  });
+  it('ignores invalid values in the address', async () => {
+    const spy = vi.spyOn(api, 'explore').mockResolvedValue(empty);
+    window.location.hash = '#exploreaza?page=-3&sort=nope&year_min=abc';
+    render(<Explorer {...props} />);
+    await screen.findByText('Nu am găsit anunțuri');
+    expect(Object.fromEntries(spy.mock.calls[0][0])).toEqual({ page: '1', page_size: '20', sort: 'recent' });
   });
 });

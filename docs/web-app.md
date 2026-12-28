@@ -165,7 +165,7 @@ Fiecare eroare de câmp are `message` și opțional `suggestions`.
 | `GET /api/metadata` | categorii, proveniența lor, limite, metadata bundle-ului, totaluri DB, raport salvat |
 | `POST /api/predict` | input validat → preț EUR, marjă explicită, input canonic, avertismente |
 | `GET /api/featured?count=4` | modele alese aleator dintre cele cu cel puțin 300 de anunțuri, cu aceleași date ca `/api/trends` (dashboard) |
-| `GET /api/trends?make=&q=&order=name&limit=12` | evoluția prețului pe model; `order`: `name` (alfabetic), `variation`, `down`, `up`; `q` caută modelele al căror nume sau oricare cuvânt din nume începe cu textul dat (`gl` → GLA, GLC, GLE), fără să țină cont de majuscule, diacritice, spații sau cratime |
+| `GET /api/trends?make=&q=&order=name&limit=12&page=1` | evoluția prețului pe model; `order`: `name` (alfabetic), `variation`, `down`, `up`; `q` caută modelele al căror nume sau oricare cuvânt din nume începe cu textul dat (`gl` → GLA, GLC, GLE), fără să țină cont de majuscule, diacritice, spații sau cratime |
 | `GET /api/explore` | tabel paginat și mediane zilnice pentru aceleași filtre |
 | `GET /api/similar?make=&model_family=&fuel=&year=&mileage_km=` | anunțurile aceluiași model cele mai apropiate de mașina dată (an ±3, același combustibil întâi), afișate sub estimare |
 | `GET /api/listings/{source}/{listing_id}` | detalii publice și istoric zilnic |
@@ -214,6 +214,36 @@ acoperă 80% dintre anunțuri (percentilele 10–90).
 
 Nu sunt expuse `seller_name`, `seller_id`, descrieri brute, baze întregi, pickle-uri,
 stack traces sau căi locale. Titlurile sunt text React, nu HTML injectat.
+
+## Adresele paginilor
+
+Selecția este în adresă, deci se păstrează la reîncărcare, în linkuri și la „înapoi”:
+
+- `#exploreaza?make=Dacia&model_family=Duster&sort=price_asc&page=3` (și `fuel`, `region`, `source`, `year_min`, `year_max`);
+- `#evolutie?make=Dacia&q=du&order=down&page=2`.
+
+O pagină peste ultima o arată pe ultima; valorile greșite sunt ignorate.
+
+## Fotografiile modelelor
+
+Aproape toate dintre primele 400 de modele după numărul de anunțuri au câte o fotografie ilustrativă
+de pe Wikimedia Commons. Aplicația le servește local și nu contactează Wikimedia:
+
+- `frontend/public/cars/` — fotografiile, WebP, cel mult 640 px;
+- `frontend/src/carImages.json` — autorul, licența și sursa fiecăreia (generat);
+- `data/car_image_overrides.json` — corecții manuale: alt articol (`title`), un fișier exact
+  (`file`) sau fără fotografie (`skip`).
+
+```bash
+python -m pip install Pillow==12.3.0
+python -m src.fetch_model_images --top 400
+```
+
+La o nouă rulare se descarcă doar fotografiile schimbate. Verifică vizual rezultatul: unele
+articole Wikipedia redirecționează spre alt model (de exemplu ML spre GLE). Un model fără
+fotografie primește o siluetă. Licențele cer afișarea autorului: creditul apare pe fotografie,
+iar lista completă, cu linkuri, este în pagina „Credite foto” din subsol.
+Fotografia arată de regulă generația recentă, nu neapărat pe cea din anunțuri.
 
 ## Verificări
 

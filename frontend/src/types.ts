@@ -136,7 +136,7 @@ export interface ModelTrend {
   reliable: boolean;
 }
 export type TrendOrder = 'name' | 'variation' | 'down' | 'up';
-export interface TrendRanking { items: ModelTrend[]; total: number; min_listings: number; market_change_pct: number | null }
+export interface TrendRanking { items: ModelTrend[]; total: number; page: number; min_listings: number; market_change_pct: number | null }
 export interface ListingDetail {
   listing: Listing;
   history: { date: string; scraped_at: string; price_eur: number }[];

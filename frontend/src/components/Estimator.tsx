@@ -8,6 +8,7 @@ import type { Listing, Metadata, ModelOption, Prediction } from '../types';
 import type { BrandLogo } from '../brandLogos';
 import { BrandMark, useBrandLogos } from './BrandMark';
 import { Combobox } from './Combobox';
+import { CarPhoto } from './CarPhoto';
 import { Icon } from './Icon';
 import { ListingDialog } from './ListingDialog';
 import { ListingRow } from './ListingRow';
@@ -240,5 +241,5 @@ function Summary({ form, result }: { form: CarForm; result: Prediction | null })
     ['Combustibil', car.fuel ? label(car.fuel) : '—'],
     ['Putere / cilindree', [formatOptional(car.power_hp, 'CP'), formatOptional(car.engine_cc, 'cm³')].filter(Boolean).join(' · ') || '—'],
   ];
-  return <section className="summary-card"><h3>{result ? 'Datele trimise' : 'Pe scurt'}</h3><dl>{rows.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl></section>;
+  return <section className="summary-card">{car.make && car.model_family && <CarPhoto make={car.make} model={car.model_family} />}<h3>{result ? 'Datele trimise' : 'Pe scurt'}</h3><dl>{rows.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl></section>;
 }

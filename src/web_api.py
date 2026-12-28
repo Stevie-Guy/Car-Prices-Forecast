@@ -272,10 +272,11 @@ def create_app(db_path: Path | None = None, model_path: Path | None = None,
         make: Annotated[str | None, Query(max_length=100)] = None,
         order: Literal["name", "variation", "down", "up"] = "name",
         limit: Annotated[int, Query(ge=1, le=500)] = 12,
+        page: Annotated[int, Query(ge=1, le=100_000)] = 1,
         q: Annotated[str | None, Query(max_length=100)] = None,
     ):
         require_database()
-        return db.trends(make=make, order=order, limit=limit, query=q)
+        return db.trends(make=make, order=order, limit=limit, page=page, query=q)
 
     @application.get("/api/listings/{source}/{listing_id}")
     def listing_history(source: str, listing_id: str):

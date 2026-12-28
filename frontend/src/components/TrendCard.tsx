@@ -2,6 +2,7 @@ import type { BrandLogo } from '../brandLogos';
 import { date, euro, number, percent } from '../format';
 import type { ModelTrend } from '../types';
 import { BrandMark } from './BrandMark';
+import { CarPhoto } from './CarPhoto';
 import { Sparkline } from './Sparkline';
 
 /** Un model cu prețul median actual, evoluția lui și câteva date despre anunțurile din ultima colectare. */
@@ -10,6 +11,7 @@ export function TrendCard({ item, logos, onOpen }: { item: ModelTrend; logos: Ma
   const last = item.series[item.series.length - 1];
   const delta = item.change_pct === null || !item.clear ? 0 : item.change_pct;
   return <button className="featured-card" onClick={onOpen} aria-label={`${item.make} ${item.model_family}: vezi prețurile`}>
+    <CarPhoto make={item.make} model={item.model_family} />
     <span className="featured-main">
       <span className="featured-info">
         <span className="featured-make"><BrandMark make={item.make} logos={logos} size={20} />{item.make}</span>
