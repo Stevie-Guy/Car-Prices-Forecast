@@ -22,5 +22,5 @@ export const trend: ModelTrend = {
   adjusted_series: [{ date: '2026-11-01', median_price_eur: 10000, listing_count: 150 }, { date: '2026-12-01', median_price_eur: 9500, listing_count: 150 }],
   margin_pct: 1.2, clear: true, same_cars: { count: 100, cheaper: 40, dearer: 2 },
   change_eur: -500, change_pct: -5, variation_pct: 5.3, typical_low_eur: 7000, typical_high_eur: 12000,
-  median_year: 2017, median_mileage_km: 120000, reliable: true,
+  median_year: 2017, median_mileage_km: 120000, median_power_hp: 115, reliable: true,
 };

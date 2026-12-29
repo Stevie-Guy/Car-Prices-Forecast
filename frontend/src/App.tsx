@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorMessage, isAborted } from './api';
 import { monthRange } from './format';
 import { buildHash, splitHash } from './hashQuery';
-import type { Metadata } from './types';
+import type { Listing, Metadata } from './types';
 import { Dashboard } from './components/Dashboard';
 import { Estimator } from './components/Estimator';
 import { Explorer } from './components/Explorer';
@@ -47,6 +47,10 @@ export default function App() {
   function exploreModel(make: string, model_family: string) {
     navigate('explore', { make, model_family });
   }
+  /** Modelul anunțului, ca la o căutare manuală, cu detaliile anunțului deschise. */
+  function openListing({ make, model_family, source, listing_id }: Listing) {
+    navigate('explore', { make: make ?? '', model_family: model_family ?? '', anunt: `${source}:${listing_id}` });
+  }
   const link = (target: View, icon: 'chart' | 'car' | 'trend' | 'search', text: string) => <a href={`#${HASHES[target]}`} aria-current={view === target ? 'page' : undefined} onClick={() => setView(target)}><Icon name={icon} size={17} />{text}</a>;
   const period = monthRange(metadata?.dataset?.start_date, metadata?.dataset?.end_date);
   return <>
@@ -55,7 +59,7 @@ export default function App() {
       <nav aria-label="Navigare principală">{link('dashboard', 'chart', 'Dashboard')}{link('estimate', 'car', 'Calculează Prețurile')}{link('trends', 'trend', 'Evoluția Prețurilor')}{link('explore', 'search', 'Explorează Prețurile')}</nav>
     </div></header>
     <main id="main" className="app-main">
-      {view === 'dashboard' && <Dashboard onExplore={exploreModel} onCalculate={() => navigate('estimate')} onTrends={() => navigate('trends')} />}
+      {view === 'dashboard' && <Dashboard onExplore={exploreModel} onCalculate={() => navigate('estimate')} onTrends={() => navigate('trends')} onListing={openListing} />}
       {view === 'trends' && <Trends metadata={metadata} onExplore={exploreModel} />}
       {view === 'credits' && <PhotoCredits />}
       <div hidden={view !== 'estimate'}><Estimator metadata={metadata} metadataLoading={loading} metadataError={failure} onRetry={loadMetadata} onExplore={() => navigate('explore')} /></div>

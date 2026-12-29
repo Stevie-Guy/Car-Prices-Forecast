@@ -238,6 +238,7 @@ def _trend(make, model_family, total, days):
     deciles = quantiles(prices, n=10, method="inclusive") if len(prices) > 1 else prices
     low, high = deciles[0], deciles[-1]
     mileages = [row["mileage_km"] for row in latest if row["mileage_km"] is not None]
+    powers = [row["power_hp"] for row in latest if row["power_hp"] is not None]
     result = {
         "make": make, "model_family": model_family, "total": total, "series": series,
         "adjusted_series": None, "changes": [], "change_eur": None, "change_pct": None, "margin_pct": None,
@@ -245,6 +246,7 @@ def _trend(make, model_family, total, days):
         "typical_low_eur": low, "typical_high_eur": high,
         "median_year": round(median(row["year"] for row in latest)),
         "median_mileage_km": round(median(mileages)) if mileages else None,
+        "median_power_hp": round(median(powers)) if powers else None,
         "same_cars": _same_cars(days[first["date"]], latest) if len(dates) > 1 else None,
     }
     effects = day_effects([row for day in dates for row in days[day]], dates)

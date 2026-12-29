@@ -73,6 +73,7 @@ describe('server-side exploration', () => {
     const tab = await screen.findByRole('button', { name: 'Preț pe ani' });
     expect(document.querySelector('.same-cars')?.textContent).toContain('40 ieftinite (40%)');
     expect(document.querySelector('.year-chart')).toBeNull();
+    expect([...document.querySelectorAll('.model-facts dd')].map(node => node.textContent)).toEqual(['150', '2017', '120.000 km', '115 CP']);
     fireEvent.click(tab);
     expect(tab.getAttribute('aria-pressed')).toBe('true');
     expect(document.querySelectorAll('.price-chart')).toHaveLength(1);

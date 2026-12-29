@@ -4,12 +4,13 @@ import { api, errorMessage, isAborted } from '../api';
 import { compatibleModel, modelsFor, parseInteger } from '../form';
 import { date, euro, label, number, percent, signedPercent } from '../format';
 import { buildHash, pageFrom, useHashQuery } from '../hashQuery';
-import type { Exploration, Listing, Metadata } from '../types';
+import type { Exploration, Metadata } from '../types';
 import { BrandMark, useBrandLogos } from './BrandMark';
 import { CarPhoto } from './CarPhoto';
 import { Combobox } from './Combobox';
 import { Icon } from './Icon';
 import { ListingDialog } from './ListingDialog';
+import type { ListingRef } from './ListingDialog';
 import { ListingRow } from './ListingRow';
 import { Pagination } from './Pagination';
 import { PriceChart } from './PriceChart';
@@ -25,6 +26,11 @@ function filtersFrom(params: URLSearchParams): Filters {
   const year = (key: 'year_min' | 'year_max') => /^\d{4}$/.test(read(key)) ? read(key) : '';
   return { make: read('make'), model_family: read('model_family'), fuel: read('fuel'), region: read('region'), source: read('source'), year_min: year('year_min'), year_max: year('year_max') };
 }
+/** `anunt=autovit:123` deschide detaliile acelui anunț peste rezultate. */
+function listingFrom(params: URLSearchParams): ListingRef | null {
+  const match = /^([a-z]{1,30}):(\d{1,20})$/.exec(params.get('anunt') ?? '');
+  return match && { source: match[1], listing_id: match[2] };
+}
 export function Explorer({ metadata, onRetryMetadata }: { metadata: Metadata | null; onRetryMetadata: () => void }) {
   // Filtrele aplicate, sortarea și pagina sunt în adresă; `draft` este formularul încă neaplicat.
   const [params, go] = useHashQuery('exploreaza');
@@ -37,9 +43,10 @@ export function Explorer({ metadata, onRetryMetadata }: { metadata: Metadata | n
   const [pending, setPending] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [selected, setSelected] = useState<Listing | null>(null);
+  const [selected, setSelected] = useState<ListingRef | null>(null);
   const [view, setView] = useState<View>('adjusted');
   const [since, setSince] = useState('');
+  const opened = selected ?? listingFrom(params);
   const generation = useRef(0);
   const focusList = useRef(false);
   const listHeading = useRef<HTMLHeadingElement>(null);
@@ -75,6 +82,10 @@ export function Explorer({ metadata, onRetryMetadata }: { metadata: Metadata | n
     go({ ...draft, year_min: min === null ? '' : String(min), year_max: max === null ? '' : String(max), sort: sortParam(sort) }); setAttempt(value => value + 1);
   }
   function reset() { setDraft({ ...blankFilters }); setFilterError(null); go({ sort: sortParam(sort) }); }
+  function closeListing() {
+    setSelected(null);
+    if (params.has('anunt')) go({ ...filters, sort: sortParam(sort), page }, true);
+  }
   const years = filters.year_min && filters.year_max ? `${filters.year_min}–${filters.year_max}` : filters.year_min ? `din ${filters.year_min}` : filters.year_max ? `până în ${filters.year_max}` : '';
   const otherFilters = [filters.fuel && label(filters.fuel), filters.region, filters.source && label(filters.source), years].filter(value => value.trim());
   const dirty = JSON.stringify(draft) !== JSON.stringify(filters);
@@ -84,6 +95,7 @@ export function Explorer({ metadata, onRetryMetadata }: { metadata: Metadata | n
   const direction = change?.clear ? change.change_pct ?? 0 : 0;
   const same = data?.trend?.same_cars;
   const span = data?.trend?.series ?? [];
+  const facts = data?.trend;
   const byYear = data?.trend?.by_year ?? [];
   const views: [View, string][] = [];
   if (trend) views.push(['adjusted', 'Evoluția prețului']);
@@ -125,6 +137,12 @@ export function Explorer({ metadata, onRetryMetadata }: { metadata: Metadata | n
           <ul><li className="down"><strong>{number(same.cheaper)}</strong> ieftinite ({percent(same.cheaper / same.count * 100)})</li><li className="up"><strong>{number(same.dearer)}</strong> scumpite ({percent(same.dearer / same.count * 100)})</li><li><strong>{number(same.count - same.cheaper - same.dearer)}</strong> cu același preț</li></ul></div>}
       </section>
       <section className="panel listings-panel" aria-busy={pending}><div className="section-heading"><h2 tabIndex={-1} ref={listHeading}>Anunțuri</h2><div className="sort-control"><label htmlFor="sort-listings">Sortează</label><select id="sort-listings" value={sort} onChange={event => go({ ...filters, sort: sortParam(event.target.value) })}><option value="recent">Cele mai recente</option><option value="price_asc">Preț crescător</option><option value="price_desc">Preț descrescător</option></select></div></div>
+        {facts && span.length > 0 && <dl className="model-facts">{[
+          [`Anunțuri pe ${date(span[span.length - 1].date, true)}`, number(span[span.length - 1].listing_count)],
+          ['An median', String(facts.median_year)],
+          ['Rulaj median', facts.median_mileage_km === null ? 'Nespecificat' : `${number(facts.median_mileage_km)} km`],
+          ['Putere mediană', facts.median_power_hp == null ? 'Nespecificată' : `${number(facts.median_power_hp)} CP`],
+        ].map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
         {!data.items.length ? <div className="chart-empty"><Icon name="search" size={28} /><h3>Nu am găsit anunțuri</h3><p>Elimină unul sau mai multe filtre pentru o selecție mai largă.</p><button className="text-button" onClick={reset}>Resetează filtrele <Icon name="arrow" size={16} /></button></div>
           : <ul className="listing-list">{data.items.map(item => <ListingRow key={`${item.source}:${item.listing_id}`} item={item} logos={logos} onOpen={() => setSelected(item)} />)}</ul>}
         <Pagination page={data.page} pageSize={data.page_size} total={data.total} noun={['anunț', 'anunțuri']} href={target => buildHash('exploreaza', { ...filters, sort: sortParam(sort), page: target })} onNavigate={() => { focusList.current = true; }} />
@@ -133,6 +151,6 @@ export function Explorer({ metadata, onRetryMetadata }: { metadata: Metadata | n
     </>}
     </div>
     </div>
-    {selected && <ListingDialog key={`${selected.source}:${selected.listing_id}`} listing={selected} onClose={() => setSelected(null)} />}
+    {opened && <ListingDialog key={`${opened.source}:${opened.listing_id}`} listing={opened} onClose={closeListing} />}
   </>;
 }

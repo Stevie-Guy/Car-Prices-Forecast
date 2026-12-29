@@ -202,6 +202,15 @@ class HealthAndMetadataTests(DatabaseCase):
         self.assertEqual([p["year"] for p in only["by_year"]], [2018])
         self.assertIsNone(self.market.explore(make="BMW")["trend"])
 
+    def test_median_power_ignores_listings_without_it(self):
+        for listing_id, power in (("a", 100), ("b", 150), ("c", 190), ("d", None)):
+            self.one(listing_id, power_hp=power)
+        trend = self.market.explore(make="BMW", model_family="Seria 3")["trend"]
+        self.assertEqual(trend["median_power_hp"], 150)
+        self.conn.execute("UPDATE listings SET power_hp = NULL")
+        self.conn.commit()
+        self.assertIsNone(self.market.explore(make="BMW", model_family="Seria 3")["trend"]["median_power_hp"])
+
     def test_vat_categories_follow_training_presence_with_null_as_no(self):
         self.assertEqual(self.market.categories()["vat"], [])
         self.one("yes-only", vat=1)

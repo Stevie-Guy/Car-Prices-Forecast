@@ -223,6 +223,8 @@ stack traces sau căi locale. Titlurile sunt text React, nu HTML injectat.
 Selecția este în adresă, deci se păstrează la reîncărcare, în linkuri și la „înapoi”:
 
 - `#exploreaza?make=Dacia&model_family=Duster&sort=price_asc&page=3` (și `fuel`, `region`, `source`, `year_min`, `year_max`);
+- `#exploreaza?make=Dacia&model_family=Duster&anunt=autovit:7043392859` deschide și detaliile anunțului; aici duce
+  „Căutare după ID” din dashboard, unde se aleg platforma și ID-ul;
 - `#evolutie?make=Dacia&q=du&order=down&page=2`.
 
 O pagină peste ultima o arată pe ultima; valorile greșite sunt ignorate.

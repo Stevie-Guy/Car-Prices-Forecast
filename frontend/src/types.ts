@@ -137,6 +137,7 @@ export interface ModelTrend {
   /** Doar în `explore`; anii cu puține anunțuri lipsesc. */
   by_year?: YearPoint[];
   median_mileage_km: number | null;
+  median_power_hp: number | null;
   reliable: boolean;
 }
 export type TrendOrder = 'name' | 'variation' | 'down' | 'up';

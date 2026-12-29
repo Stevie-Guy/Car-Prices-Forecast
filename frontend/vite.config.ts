@@ -20,5 +20,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     restoreMocks: true,
+    // Prea multe procese jsdom deodată se încetinesc între ele și testele depășesc limita de timp.
+    maxWorkers: 6,
+    testTimeout: 15_000,
   },
 });
