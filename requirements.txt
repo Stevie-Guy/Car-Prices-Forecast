@@ -2,6 +2,8 @@ requests
 beautifulsoup4
 pandas
 numpy
-scikit-learn>=1.1
+# MLP sample_weight and shuffled GroupKFold require >=1.7.
+# For saved artifacts, use the exact training environment instead.
+scikit-learn>=1.7,<1.8
 joblib
 matplotlib

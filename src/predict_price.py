@@ -9,7 +9,11 @@ from pathlib import Path
 
 import joblib
 import numpy as np
-import pandas as pd
+
+if __package__:
+    from .inference import predict_car, price_interval
+else:
+    from inference import predict_car, price_interval
 
 MODEL_PATH = Path("models/best_price_model.joblib")
 MIN_YEAR = 1990
@@ -240,13 +244,17 @@ def describe(car: dict) -> list[str]:
 
 
 def print_result(car: dict, price: float, mae: float, unknown: list[str]):
-    low, high = max(500, price - mae), price + mae
+    margin = price_interval(price, mae)
+    low, high = margin["low_eur"], margin["high_eur"]
     print(f"\n{'=' * 60}")
     for line in describe(car):
         print(f"  {line}")
     print("=" * 60)
     print(f"  PRET ESTIMAT:       {fmt_int(price)} EUR")
-    print(f"  Interval probabil:  {fmt_int(low)} - {fmt_int(high)} EUR")
+    if margin["available"]:
+        print(f"  Marja orientativa:  {fmt_int(low)} - {fmt_int(high)} EUR")
+    else:
+        print("  Marja indisponibila: limitele euristice sunt necoerente pentru acest pret.")
     print("=" * 60)
     print("  Pretul cerut intr-un anunt, nu pretul final negociat.")
     print(f"  Intervalul = estimarea +/- eroarea medie a modelului ({fmt_int(mae)} EUR).")
@@ -271,8 +279,7 @@ def main():
     try:
         while True:
             car, unknown = read_car(known, current_year)
-            row = pd.DataFrame([{k: v for k, v in car.items() if not k.startswith("_")}])
-            price = float(np.clip(model.predict(row)[0], 100, 300_000))
+            price = predict_car(model, car)
             print_result(car, price, bundle["metrics"]["MAE_EUR"], unknown)
             if not ask_yes_no("Estimezi alta masina?", True):
                 break

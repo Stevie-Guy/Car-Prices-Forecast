@@ -4,6 +4,17 @@ Echipa este formata din: Bogdan, Claudiu, Mario si Stefan.
 
 Acest repository contine scripturile de web scraping pentru extragerea automata a anunturilor auto de pe **Autovit.ro** (`src/scraper_autovit.py`) si **Auto.ro** (`src/scraper_autoro.py`), plus un utilitar pentru unirea bazelor de date (`src/database_merger.py`). Scopul final este modelarea pretului unei masini in functie de varsta, rulaj si specificatii (detalii in [docs/data-proposal.md](docs/data-proposal.md)).
 
+## Interfață web locală — Boleezi
+
+Frontend React + TypeScript și API FastAPI pentru estimare, explorarea datelor și
+istoricul anunțurilor. **[Instalare, pornire și contract API](docs/web-app.md)**.
+
+Modelul `models/best_price_model.joblib` nu este inclus în Git. Fără el, explorarea
+funcționează, dar predicția este explicit indisponibilă — nu se folosesc prețuri fictive.
+Totalurile și perioadele afișate în aplicație provin din baza reală, iar metricile
+modelului activ provin din bundle. Cifrele istorice din secțiunile de mai jos pot
+aparține altor colectări/rulări și nu trebuie confundate cu starea curentă.
+
 ## Stadiul datelor
 
 Toate anunturile disponibile pe ambele site-uri au fost colectate (ultima colectare: 5 noiembrie 2026):

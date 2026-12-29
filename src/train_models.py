@@ -415,16 +415,24 @@ def main():
         selection = "MAE pe test (fara CV)"
 
     model_path = MODELS_DIR / "best_price_model.joblib"
+    shared = {
+        "current_year": CURRENT_YEAR,
+        "known_categories": known_categories(df.iloc[train_idx]),
+        "data_period": data_period(df),
+    }
+    joblib.dump(
+        {"model_name": best_name, "pipeline": models[best_name], "metrics": results[best_name], **shared},
+        model_path,
+    )
+    # Toate modelele, ca interfata web sa le poata compara; modelul ales ramane implicit.
+    all_models_path = MODELS_DIR / "price_models.joblib"
     joblib.dump(
         {
-            "model_name": best_name,
-            "pipeline": models[best_name],
-            "current_year": CURRENT_YEAR,
-            "metrics": results[best_name],
-            "known_categories": known_categories(df.iloc[train_idx]),
-            "data_period": data_period(df),
+            "best_model": best_name,
+            "models": {name: {"pipeline": models[name], "metrics": results[name]} for name in models},
+            **shared,
         },
-        model_path,
+        all_models_path,
     )
 
     with open(REPORTS_DIR / "model_comparison.json", "w", encoding="utf-8") as f:
@@ -445,6 +453,7 @@ def main():
 
     save_comparison_plot(results, y_test, preds_map, REPORTS_DIR / "model_comparison.png")
     print(f"\nCel mai bun model ({best_name}, ales dupa {selection}) salvat in: {model_path}")
+    print(f"Toate modelele salvate in: {all_models_path}")
     print("Raport + grafic salvate in: reports/model_comparison.json si reports/model_comparison.png")
 
 
